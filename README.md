@@ -8,14 +8,14 @@ Plain HTML, CSS and JavaScript. No build step, no API key, no server code. All p
 Open http://localhost:8000 (opening index.html directly won't work, because the data is fetched).
 
 ## Deployment
-Pushing to `main` deploys to GitHub Pages through .github/workflows/deploy.yml (Settings, Pages, Source: GitHub Actions).
-The same workflow rebuilds the timetables on the 3rd of each month. It keeps the old data if the new feed looks broken. You can also run it by hand from the Actions tab.
-On a Mac, `bash deploy` pushes your latest commits.
+The site is https://busdaari.vercel.app. Vercel deploys every push to `main` by itself.
+GitHub Actions (.github/workflows/deploy.yml) rebuilds the timetables on the 3rd of each month and pushes them, which makes Vercel deploy again. It keeps the old data if the new feed looks broken. It also keeps karthik-248.github.io/busdaari forwarding to the Vercel address (files in redirect/).
+Vercel's free Hobby plan is for personal, non-commercial use.
 
 ## Accounts (Firebase, free Spark plan)
 Accounts are off until js/config.js has your project's web settings.
 1. Create a project at https://console.firebase.google.com and add a Web app. Copy its `firebaseConfig` values into `firebase:` in js/config.js. These values are public by design.
-2. Authentication, Sign-in method: turn on Email/Password and Google. Settings, Authorized domains: add `karthik-248.github.io`.
+2. Authentication, Sign-in method: turn on Email/Password and Google. Settings, Authorized domains: add `busdaari.vercel.app`.
 3. Firestore Database: create it in production mode, region asia-south1 (Mumbai). In Rules, paste firestore.rules and publish.
 Problem reports arrive in the `reports` collection. Read them in the Firebase console.
 

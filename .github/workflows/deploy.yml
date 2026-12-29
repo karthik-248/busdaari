@@ -1,4 +1,4 @@
-name: Deploy
+name: Timetables and old address
 on:
   push:
     branches: [main]
@@ -30,7 +30,11 @@ jobs:
           rm -rf gtfs
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data; git diff --cached --quiet || { git commit -m "Refresh timetables"; git push; }
-      - run: mkdir _site && cp -r index.html 404.html logo.svg manifest.webmanifest sw.js css js data icons _site/
+      # Vercel hosts the site. GitHub Pages only forwards the old address, and only once Vercel answers.
+      - run: |
+          for i in $(seq 30); do curl -fsSL https://busdaari.vercel.app/ | grep -q "<title>Busdaari" && ok=1 && break; sleep 10; done
+          [ -n "$ok" ] || { echo "::error::busdaari.vercel.app isn't answering, so the old address was left alone."; exit 1; }
+          mkdir _site && cp redirect/index.html redirect/sw.js _site/ && cp redirect/index.html _site/404.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
       - id: out
