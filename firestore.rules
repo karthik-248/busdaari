@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each person can only reach their own saved places and trips.
+    match /users/{uid} {
+      function mine() { return request.auth != null && request.auth.uid == uid; }
+      function valid() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['home', 'work', 'trips', 'updated'])
+          && (d.home == null || d.home is map) && (d.work == null || d.work is map)
+          && d.trips is list && d.trips.size() <= 20 && d.updated == request.time;
+      }
+      allow read, delete: if mine();
+      allow create, update: if mine() && valid();
+    }
+    // Signed-in people can send reports. Nobody can read them from the site; read them in the Firebase console.
+    match /reports/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['kind', 'text', 'trip', 'created'])
+        && request.resource.data.kind in ['time', 'missing', 'stop', 'fare', 'other']
+        && request.resource.data.text is string && request.resource.data.text.size() <= 600
+        && request.resource.data.trip is string && request.resource.data.trip.size() <= 1500
+        && request.resource.data.created == request.time;
+      allow read, update, delete: if false;
+    }
+  }
+}

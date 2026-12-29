@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Busdaari trip planner</title>
+<meta name="claude:search" content="Busdaari is a public transport trip planner for Andhra Pradesh and Telangana. Pick a start and a destination and it lists ways to go by bus, train, MMTS and Hyderabad Metro, best public transport option on top, with timings, fares and links to book Rapido, Ola or Uber for the gaps. Light teal and green design with a map, a departures board and a route finder.">
+<meta name="description" content="Public transport trip planner for Andhra Pradesh and Telangana: buses, trains, MMTS and Hyderabad Metro.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:title" content="Busdaari: bus, train and metro across AP and Telangana">
+<meta property="og:description" content="Find the best public transport for any trip in Andhra Pradesh and Telangana, with timings and fares.">
+<meta property="og:image" content="https://karthik-248.github.io/busdaari/icons/icon-512.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Telugu:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#plan" aria-label="Busdaari home"><img src="logo.svg" alt="" width="36" height="36"><b>Busdaari</b><span lang="te">బస్ దారి</span></a>
+  <button type="button" id="lang" class="mini" lang="te">తెలుగు</button>
+  <nav aria-label="Main"><a href="#plan">Plan</a><a href="#timings">Timings</a><a href="#routes">Routes</a><a href="#account" id="nav-account">Sign in</a></nav>
+</header>
+
+<main id="view-plan" class="view">
+  <div class="panel">
+    <form id="form" autocomplete="off">
+      <h1>Bus, train and metro across AP and Telangana</h1>
+      <div class="ends">
+        <div class="field from"><label for="from">From</label><input id="from" role="combobox" aria-expanded="false" aria-controls="from-list" placeholder="College, stop or area"><button type="button" class="mini" id="locate">Use my location</button><ul id="from-list" role="listbox" hidden></ul></div>
+        <div class="field to"><label for="to">To</label><input id="to" role="combobox" aria-expanded="false" aria-controls="to-list" placeholder="Where do you want to go?"><button type="button" class="mini" id="swap">Swap</button><ul id="to-list" role="listbox" hidden></ul></div>
+      </div>
+      <div class="row">
+        <div class="when"><label for="when" class="sr">When</label><select id="when"><option value="now">Leave now</option><option value="leave">Leave at</option><option value="arrive">Arrive by</option></select><label for="time" class="sr">Date and time</label><input type="datetime-local" id="time" hidden></div>
+        <div class="when"><label for="only" class="sr">Transport</label><select id="only"><option value="any">All transport</option><option value="bus">Buses only</option><option value="rail">Trains and metro</option></select></div>
+        <fieldset class="seg"><legend>For the gaps, book</legend>
+          <label><input type="radio" name="gap" id="gap-bike" value="bike" checked><span>Bike taxi</span></label><label><input type="radio" name="gap" id="gap-auto" value="auto"><span>Auto</span></label><label><input type="radio" name="gap" id="gap-cab" value="cab"><span>Cab</span></label></fieldset>
+      </div>
+      <label class="check"><input type="checkbox" id="stree"><span>State buses are free for me (Stree Shakti, Mahalakshmi)</span></label>
+      <div id="load"><div><i id="bar"></i></div><span id="loadtext">Loading timetables…</span></div>
+      <p id="msg" role="status"></p>
+      <div id="recent"></div>
+    </form>
+    <section id="results" aria-live="polite" aria-label="Ways to get there"></section>
+  </div>
+  <div class="mapwrap"><div id="map" aria-label="Map of the chosen trip"></div><p id="maphint">Tap the map to set your destination</p></div>
+</main>
+
+<main id="view-timings" class="view page" hidden>
+  <h1>Next departures</h1>
+  <div class="tools">
+    <div class="field solo"><label for="stop">Stop or station</label><input id="stop" role="combobox" aria-expanded="false" aria-controls="stop-list" autocomplete="off"><ul id="stop-list" role="listbox" hidden></ul></div>
+    <div class="field solo"><label for="btime">From</label><input type="datetime-local" id="btime"></div>
+    <div class="field solo"><label for="bmode">Show</label><select id="bmode"><option value="">Everything</option><option value="bus">Buses</option><option value="train">Trains</option><option value="metro">Metro</option></select></div>
+  </div>
+  <p class="note" id="b-note"></p><div id="b-list"></div><div id="b-near"></div>
+</main>
+
+<main id="view-routes" class="view page" hidden>
+  <h1>Find a route by number or place</h1>
+  <div class="tools"><div class="field solo wide"><label for="rq">Bus or train number, name or place</label><input id="rq" type="search" placeholder="Try 218D, 12727 or Srisailam"></div></div>
+  <p class="note" id="r-count"></p>
+  <div id="r-list"></div>
+</main>
+
+<main id="view-account" class="view page" hidden>
+  <div class="two">
+    <section class="card" id="a-in">
+      <h1 id="a-title">Sign in</h1>
+      <p class="lead">Your saved places and trips follow you to every device. You can plan trips without an account.</p>
+      <button type="button" class="google" id="a-google">Continue with Google</button>
+      <form id="a-form" class="plain">
+        <label for="a-mail">Email</label><input id="a-mail" type="email" autocomplete="email" required maxlength="200">
+        <div id="a-pass-row"><label for="a-pass">Password</label><div class="pw"><input id="a-pass" type="password" autocomplete="current-password" required maxlength="200"><button type="button" class="mini" id="a-show">Show</button></div><small id="a-hint" hidden>At least 8 characters.</small></div>
+        <button class="go" id="a-go">Sign in</button>
+      </form>
+      <p class="links"><button type="button" class="text" id="a-swap">Create an account</button><button type="button" class="text" id="a-forgot">Forgot password?</button></p>
+      <p class="note">By creating an account you agree to the <a href="#privacy">privacy notes</a>.</p>
+    </section>
+    <section class="card" id="a-off" hidden><h1>Saved on this device</h1><p>Sign-in isn't switched on for this copy of Busdaari. Your places and trips are kept in this browser.</p></section>
+    <section class="card" id="a-user" hidden>
+      <h1>Your account</h1><p>Signed in as <b id="a-who"></b></p>
+      <p class="book"><button type="button" class="alt" id="a-out">Sign out</button><button type="button" class="alt danger" id="a-del">Delete account</button></p>
+      <div id="a-sure" class="alert" hidden><p>This deletes your account, saved places and saved trips for good.</p><p class="book"><button type="button" id="a-yes">Delete it</button><button type="button" class="alt" id="a-no">Keep it</button></p></div>
+    </section>
+    <section>
+      <h2>Saved places</h2>
+      <div class="place"><label for="s-home">Home</label><input id="s-home" role="combobox" aria-expanded="false" aria-controls="s-home-list" autocomplete="off" placeholder="Search a stop or area"><button type="button" class="mini" id="s-home-x" hidden>Remove</button><ul id="s-home-list" role="listbox" hidden></ul></div>
+      <div class="place"><label for="s-work">College or work</label><input id="s-work" role="combobox" aria-expanded="false" aria-controls="s-work-list" autocomplete="off" placeholder="Search a stop or area"><button type="button" class="mini" id="s-work-x" hidden>Remove</button><ul id="s-work-list" role="listbox" hidden></ul></div>
+      <h2 class="gap">Saved trips</h2><p id="s-none" class="note">None yet. Open a trip on the Plan page and choose Save trip.</p><ul id="s-trips"></ul>
+    </section>
+  </div>
+  <p id="a-msg" role="status"></p>
+</main>
+
+<main id="view-privacy" class="view page read" hidden>
+  <h1>Privacy notes</h1>
+  <h2>Without an account</h2><p>Trip planning runs in your browser. Your start, destination, recent trips and saved places stay on your device. Busdaari has no ads and no analytics.</p>
+  <h2>With an account</h2><p>Firebase, a Google service, stores your email address, your sign-in details, and your saved places and trips. If you use Google sign-in, it also shares your name and photo link. Only you can open your saved data from the site. The person who runs Busdaari can reach it through the Firebase console, and uses it only to run the service.</p>
+  <h2>Problem reports</h2><p>A report holds what you typed and the trip you were looking at. It doesn't include your name or email. A report made through GitHub is public and shows your GitHub username.</p>
+  <h2>Other services</h2><p>The map and fonts load from OpenStreetMap, cdnjs and Google Fonts, which see your IP address. If you choose "Search the map for", your words go to OpenStreetMap. Your location is read only when you press Use my location. Ride, booking and Google Maps links pass on the pickup and drop you tap.</p>
+  <h2>Deleting your data</h2><p>Use Delete account on the <a href="#account">account page</a>. It removes your account, places and trips straight away. To clear a device, clear this site's data in your browser. For questions, <a href="https://github.com/karthik-248/busdaari/issues">open an issue on GitHub</a>.</p>
+</main>
+
+<dialog id="report" aria-labelledby="rp-title"><form id="rp-form" class="plain">
+  <h2 id="rp-title">Report a problem</h2>
+  <label for="rp-kind">What was wrong?</label><select id="rp-kind"><option value="time" data-en="Wrong time">Wrong time</option><option value="missing" data-en="The bus or train didn't come">The bus or train didn't come</option><option value="stop" data-en="Wrong or missing stop">Wrong or missing stop</option><option value="fare" data-en="Wrong fare">Wrong fare</option><option value="other" data-en="Something else">Something else</option></select>
+  <label for="rp-text">Details</label><textarea id="rp-text" rows="3" maxlength="600" placeholder="What did you see at the stop?"></textarea>
+  <details><summary>Trip details sent with this</summary><pre id="rp-trip"></pre></details>
+  <p id="rp-msg" role="status"></p>
+  <p class="book"><button id="rp-send">Send report</button><button type="button" id="rp-sign">Sign in to send</button><a id="rp-git" class="alt" href="#" target="_blank" rel="noopener">Post on GitHub (public)</a><button type="button" class="alt" id="rp-close">Close</button></p>
+</form></dialog>
+
+<footer>
+  <div><b>How exact are the times?</b><p>Times come from published timetables. For many buses only the starting time is fixed and the stops after it are worked out. Busdaari does not track vehicles, so check the live links in each trip. Fares are estimates, except Metro token fares.</p></div>
+  <div><b>Where the data comes from</b><p>APSRTC, TGSRTC, Vijayawada city buses and Hyderabad Metro: open feeds collected by <a href="https://github.com/reclaimchennai/India_GTFS">reclaim.city</a>. Contains data provided by TGSRTC. Trains: community feed by <a href="https://github.com/Neo2308">P. Radha Krishna</a>. Metro stations: © OpenStreetMap contributors, ODbL. Put together on <span id="feed"></span>.</p></div>
+  <div><b>Before you travel</b><p>Services change for festivals, weather and repairs. Confirm trains on NTES and long-distance buses with the operator. Busdaari is independent and not linked to any transport operator or ride app.</p><p><a href="#privacy">Privacy notes</a></p></div>
+</footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+<script type="module" src="js/account.js"></script>
+</body>
+</html>

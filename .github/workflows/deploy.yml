@@ -1,0 +1,37 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 20 2 * *"   # 3rd of each month, 2:00 am India time
+  workflow_dispatch:
+    inputs:
+      refresh: { description: "Rebuild timetables first", type: boolean, default: true }
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.out.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild timetables
+        if: github.event_name == 'schedule' || inputs.refresh
+        run: |
+          set -e
+          base=https://raw.githubusercontent.com/reclaimchennai/India_GTFS/HEAD
+          get() { mkdir -p gtfs/$1; curl -fsSL --retry 3 "$base/$2" -o gtfs/$1.zip; unzip -oq gtfs/$1.zip -d gtfs/$1; }
+          get ap andhra-pradesh/apsrtc.zip; get vja andhra-pradesh/vijayawada/bus.zip; get ts telangana/tgsrtc.zip
+          get metro telangana/hyderabad/metro.zip; get rail india/indian-railways.zip
+          count() { python3 -c "import json;print(sum(json.load(open('data/meta.json'))['counts']['byClass']))"; }
+          before=$(count); python3 tools/build_data.py gtfs data; after=$(count); echo "$before -> $after trips"
+          # Keep the old timetable if the new one looks broken.
+          if [ "$after" -lt $((before * 8 / 10)) ]; then echo "::error::New timetable has far fewer trips. Not publishing it."; exit 1; fi
+          rm -rf gtfs
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data; git diff --cached --quiet || { git commit -m "Refresh timetables"; git push; }
+      - run: mkdir _site && cp -r index.html 404.html logo.svg manifest.webmanifest sw.js css js data icons _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+      - id: out
+        uses: actions/deploy-pages@v4
