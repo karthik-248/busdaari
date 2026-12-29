@@ -10,7 +10,7 @@ Open http://localhost:8000 (opening index.html directly won't work, because the 
 ## Deployment
 Pushing to `main` deploys to GitHub Pages through .github/workflows/deploy.yml (Settings, Pages, Source: GitHub Actions).
 The same workflow rebuilds the timetables on the 3rd of each month. It keeps the old data if the new feed looks broken. You can also run it by hand from the Actions tab.
-On a Mac, `bash deploy.command` pushes your latest commits.
+On a Mac, `bash deploy` pushes your latest commits.
 
 ## Accounts (Firebase, free Spark plan)
 Accounts are off until js/config.js has your project's web settings.
