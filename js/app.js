@@ -54,7 +54,7 @@ const near = p => { let b = null, m = 1e9; for (const t of TOWNS) { const d = Ma
 const inArea = p => p.lat > 12.55 && p.lat < 19.95 && p.lon > 76.7 && p.lon < 84.85;
 
 const saved = store.get("form", {}), ok = p => p && typeof p.name === "string" && isFinite(p.lat) && isFinite(p.lon) && inArea(p), find = n => PLACES.find(p => p.name === n);
-const st = { from: ok(saved.from) ? saved.from : PLACES[0], to: ok(saved.to) ? saved.to : PLACES[1], sort: "best", open: null, res: null, day: 0 };
+const st = { from: null, to: null, sort: "best", open: null, res: null, day: 0 };
 const say = t => { $("msg").textContent = t || ""; };
 const slim = p => ({ name: p.name, lat: p.lat, lon: p.lon });
 function setEnd(k, p) { if (!inArea(p)) return say("Busdaari covers Andhra Pradesh and Telangana. That place is outside the area."); st[k] = slim(p); $(k).value = p.name; say(""); run(); }
@@ -85,8 +85,9 @@ let box = keep(store.get("saved", null));
 const savedBox = { onchange: null, get: () => box, replace(s) { box = keep(s); store.set("saved", box); drawRecent(); this.onchange && this.onchange(); }, set(k, p) { this.replace({ ...box, [k]: p && slim(p) }); }, dropTrip(i) { this.replace({ ...box, trips: box.trips.filter((_, n) => n !== i) }); }, addTrip(f, t) { this.replace({ ...box, trips: [{ from: f, to: t }, ...box.trips.filter(x => !(x.from.name === f.name && x.to.name === t.name))] }); } };
 self.BusApp = { saved: savedBox, report: null, open(t) { st.from = t.from; st.to = t.to; fill(); location.hash = "plan"; run(); } };
 for (const k of ["home", "work"]) combo("s-" + k, () => box[k] ? box[k].name : "", p => savedBox.set(k, p));
-combo("from", () => st.from.name, p => setEnd("from", p)); combo("to", () => st.to.name, p => setEnd("to", p));
-const fill = () => { $("from").value = st.from.name; $("to").value = st.to.name; };
+const nameOf = p => p ? p.name : "";
+combo("from", () => nameOf(st.from), p => setEnd("from", p)); combo("to", () => nameOf(st.to), p => setEnd("to", p));
+const fill = () => { $("from").value = nameOf(st.from); $("to").value = nameOf(st.to); };
 $("swap").onclick = () => { [st.from, st.to] = [st.to, st.from]; fill(); run(); };
 $("locate").onclick = () => { const fail = () => say("Couldn't get your location. Tap your spot on the map and choose Start here."); if (!navigator.geolocation) return fail(); say("Finding you…");
   try { navigator.geolocation.getCurrentPosition(p => setEnd("from", { name: "My location", lat: p.coords.latitude, lon: p.coords.longitude }), fail, { enableHighAccuracy: true, timeout: 10000 }); } catch { fail(); } };
@@ -97,18 +98,20 @@ const gap = () => document.querySelector("[name=gap]:checked").value; document.q
 
 const SUGGEST = [["Hyderabad", "Vijayawada"], ["Hyderabad Airport (RGIA)", "Charminar, Hyderabad"], ["Vijayawada", "Tirupati"], ["Visakhapatnam", "Rajamahendravaram"]];
 function drawRecent() {
-  const same = (a, b) => a[0].name === b[0].name && a[1].name === b[1].name, rec = store.get("recent", []).filter(t => ok(t[0]) && ok(t[1]) && !same(t, [st.from, st.to]));
+  const same = (a, b) => a[0].name === b[0].name && a[1].name === b[1].name, rec = store.get("recent", []).filter(t => ok(t[0]) && ok(t[1]) && !(st.from && st.to && same(t, [st.from, st.to])));
   const all = [...rec, ...SUGGEST.map(t => t.map(find)).filter(t => t[0] && t[1])].filter((t, i, A) => A.findIndex(u => same(u, t)) === i).slice(0, 5);
-  const homes = [["home", "Home"], ["work", "College or work"]].filter(([k]) => box[k] && box[k].name !== st.from.name && box[k].name !== st.to.name);
+  const homes = [["home", "Home"], ["work", "College or work"]].filter(([k]) => box[k] && box[k].name !== nameOf(st.from) && box[k].name !== nameOf(st.to));
   $("recent").innerHTML = homes.map(([k, n]) => `<button type="button" class="pin" data-k="${k}">To ${n}</button>`).join("") + all.map((t, i) => `<button type="button" data-i="${i}">${esc(t[0].name.split(",")[0])} to ${esc(t[1].name.split(",")[0])}</button>`).join("");
   $("recent").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.k) return setEnd("to", box[b.dataset.k]); [st.from, st.to] = all[b.dataset.i].map(slim); fill(); run(); };
 }
 
 // ---- run ----
+function welcome() { $("results").innerHTML = `<div class="ask"><h2>${st.to ? "Where are you starting from?" : st.from ? "Where do you want to go?" : "Where are you going today?"}</h2><p>${st.to ? "Type a place in From, or use your location." : st.from ? "Type a place in To, or tap it on the map." : "Fill in From and To, and you'll see every way to get there."}</p></div>`; }
 let turn = 0;
 async function run() {
   if (!ask) return; const me = ++turn;
-  store.set("form", { from: st.from, to: st.to, gap: gap(), stree: $("stree").checked });
+  store.set("form", { gap: gap(), stree: $("stree").checked });
+  if (!st.from || !st.to) { st.res = null; $("results").classList.remove("busy"); welcome(); drawRecent(); return drawMap(true); }
   if (Math.hypot(st.from.lat - st.to.lat, st.from.lon - st.to.lon) < 0.0004) { st.res = null; $("results").innerHTML = `<p class="alert">Start and destination are the same place. Choose a different one.</p>`; return; }
   const w = $("when").value, at = parts(w === "now" || !$("time").value ? indiaNow() : $("time").value); st.arrive = w === "arrive";
   $("results").classList.add("busy"); if (!st.res) $("results").innerHTML = `<div class="wait"></div><p class="note">Checking buses, trains and metro…</p>`;
@@ -219,8 +222,8 @@ function drawMap(fit) {
   for (const l of o ? o.legs : []) { const pts = l.pat ? l.path.map(P) : [l.a, l.b]; if (l.pat) L.polyline(pts, { color: "#fff", weight: 10, interactive: false }).addTo(layer);
     L.polyline(pts, { color: COL[l.mode], weight: l.pat ? 6 : 5, dashArray: l.pat ? null : l.mode === "walk" ? "2 9" : "10 9", interactive: false }).addTo(layer);
     if (l.pat) for (const id of [l.from, l.end]) L.circleMarker(P(id), { radius: 6, color: "#063b48", weight: 3, fillColor: "#fff", fillOpacity: 1 }).bindTooltip(esc(S[id][0])).addTo(layer); }
-  for (const p of [st.from, st.to]) L.circleMarker([p.lat, p.lon], { radius: 9, color: "#fff", weight: 3, fillColor: "#063b48", fillOpacity: 1 }).bindTooltip(esc(p.name.split(",")[0]), { permanent: true, direction: "top", className: "lab big", offset: [0, -9] }).addTo(layer);
-  if (fit) map.fitBounds(layer.getBounds(), { padding: [48, 48], maxZoom: 15, animate: false });
+  for (const p of [st.from, st.to].filter(Boolean)) L.circleMarker([p.lat, p.lon], { radius: 9, color: "#fff", weight: 3, fillColor: "#063b48", fillOpacity: 1 }).bindTooltip(esc(p.name.split(",")[0]), { permanent: true, direction: "top", className: "lab big", offset: [0, -9] }).addTo(layer);
+  if (!fit) return; const b = layer.getBounds(); if (b.isValid()) map.fitBounds(b, { padding: [48, 48], maxZoom: st.from && st.to ? 15 : 13, animate: false }); else map.setView([16.6, 80.2], 7, { animate: false });
 }
 
 // ---- timings ----
@@ -252,8 +255,8 @@ function show() {
   if (v === "timings") drawBoard(); if (v === "routes") drawRoutes(); if (v === "plan" && map) { map.invalidateSize(); drawMap(true); } scrollTo(0, 0);
 }
 addEventListener("hashchange", show);
-if (["bike", "auto", "cab"].includes(saved.gap)) $("gap-" + saved.gap).checked = true; $("stree").checked = !!saved.stree; st.from = slim(st.from); st.to = slim(st.to); fill();
-$("btime").value = indiaNow(); $("results").innerHTML = `<div class="wait"></div>`;
+if (["bike", "auto", "cab"].includes(saved.gap)) $("gap-" + saved.gap).checked = true; $("stree").checked = !!saved.stree;
+$("btime").value = indiaNow(); welcome();
 try { initMap(); } catch (e) { console.warn("map", e); map = null; }
 show();
 start().then(r => {
