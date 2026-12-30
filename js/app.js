@@ -12,7 +12,7 @@ const clock = t => { t = ((Math.round(t) % 1440) + 1440) % 1440; const h = Math.
 const dayName = (day, t) => { const d = day + Math.floor(Math.round(t) / 1440), diff = d - parts(indiaNow()).day; return diff === 0 ? "" : diff === 1 ? "tomorrow" : diff === -1 ? "yesterday" : new Date(d * 864e5).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }); };
 const dur = m => { m = Math.max(1, Math.round(m)); return m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + m % 60 + " min" : ""); };
 const dist = k => k < 1 ? Math.max(50, Math.round(k * 20) * 50) + " m" : (k < 20 ? k.toFixed(1) : Math.round(k)) + " km";
-const NAME = { bike: "Bike taxi", auto: "Auto", cab: "Cab", walk: "Walk" };
+const NAME = { bike: "Bike taxi", auto: "Auto", cab: "Cab", local: "Local auto", walk: "Walk" };
 const modeOf = c => c === 9 ? "metro" : c >= 6 && c <= 8 ? "train" : "bus";
 
 // ---- engine: a worker when possible ----
@@ -48,8 +48,11 @@ function addPlaces(r) {
 function search(q, only) {
   const w = q.toLowerCase().split(/[\s,]+/).filter(Boolean), out = []; if (!w.length) return PLACES.filter(p => !only || p.id !== undefined).sort((a, b) => b.w - a.w).slice(0, 7);
   for (const p of PLACES) { if (only && p.id === undefined || !w.every(x => p.key.includes(x))) continue; const start = p.key.startsWith(w[0]) ? 2 : p.key.includes(" " + w[0]) ? 1 : 0; out.push([start * 5 + Math.log10(p.w + 1) + (p.key === w.join(" ") ? 6 : 0) + (p.kind === "Town" && start ? 12 : p.kind !== "Bus stop" && start ? 1 : 0), p]); }
+  if (out.length < 6 && q.length > 3) { const f = fold(q), had = new Set(out.map(x => x[1])); for (const p of PLACES) { if (only && p.id === undefined || had.has(p)) continue; p.f ??= fold(p.name); const i = p.f.indexOf(f); if (i >= 0) out.push([(i ? -4 : 0) + Math.log10(p.w + 1) + (p.f === f ? 14 : 0), p]); } }
   const seen = new Set(), res = []; for (const [, p] of out.sort((a, b) => b[0] - a[0])) { const k = p.name + Math.round(p.lat * 20); if (seen.has(k)) continue; seen.add(k); res.push(p); if (res.length > 8) break; } return res;
 }
+// Spelling in Telugu place names varies, so a second pass compares them with spaces, doubled letters and common swaps removed.
+const fold = s => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/iah/g, "ya").replace(/ee/g, "i").replace(/oo/g, "u").replace(/w/g, "v").replace(/([tdksbgcp])h/g, "$1").replace(/iy/g, "y").replace(/ai?y+a?/g, "ay").replace(/(.)\1+/g, "$1");
 const near = p => { let b = null, m = 1e9; for (const t of TOWNS) { const d = Math.hypot(t[2] - p.lat, (t[3] - p.lon) * .96) * 111; if (d < m) { m = d; b = t; } } return b && m > .8 && p.kind !== "Town" ? (m < 12 ? b[0] : `${Math.round(m)} km from ${b[0]}`) : ""; };
 const inArea = p => p.lat > 12.55 && p.lat < 19.95 && p.lon > 76.7 && p.lon < 84.85;
 
@@ -111,7 +114,7 @@ let turn = 0;
 async function run() {
   if (!ask) return; const me = ++turn;
   store.set("form", { gap: gap(), stree: $("stree").checked });
-  if (!st.from || !st.to) { st.res = null; $("results").classList.remove("busy"); welcome(); drawRecent(); return drawMap(true); }
+  if (!st.from || !st.to) { st.res = null; $("results").classList.remove("busy"); slimForm(false); welcome(); drawRecent(); return drawMap(true); }
   if (Math.hypot(st.from.lat - st.to.lat, st.from.lon - st.to.lon) < 0.0004) { st.res = null; $("results").innerHTML = `<p class="alert">Start and destination are the same place. Choose a different one.</p>`; return; }
   const w = $("when").value, at = parts(w === "now" || !$("time").value ? indiaNow() : $("time").value); st.arrive = w === "arrive";
   $("results").classList.add("busy"); if (!st.res) $("results").innerHTML = `<div class="wait"></div><p class="note">Checking buses, trains and metro…</p>`;
@@ -120,8 +123,12 @@ async function run() {
   st.day = at.day; st.res = r; if (!r.best) { $("results").innerHTML = `<p class="alert">No trip found in the next day for this pair. Try all transport, another time, or a bigger stop nearby.</p>`; drawMap(true); return; }
   r.options.forEach((o, i) => o.id = i); st.open = r.best.id;
   store.set("recent", [[st.from, st.to], ...store.get("recent", []).filter(x => ok(x[0]) && ok(x[1]) && !(x[0].name === st.from.name && x[1].name === st.to.name))].slice(0, 5));
-  drawRecent(); draw(); drawMap(true);
+  drawRecent(); draw(); $("ed-from").textContent = st.from.name; $("ed-to").textContent = st.to.name; if (document.activeElement && document.activeElement.closest("#form")) document.activeElement.blur(); slimForm(true); drawMap(true);
 }
+// On a phone the form folds into one line once there's an answer, so the trip is on screen straight away.
+const phone = matchMedia("(max-width:860px)");
+function slimForm(on) { document.body.classList.toggle("got", on); if (on && phone.matches && !$("view-plan").hidden) scrollTo(0, 0); if (map) map.invalidateSize(); }
+$("edit").onclick = () => { slimForm(false); scrollTo(0, 0); $("to").focus({ preventScroll: true }); };
 
 const label = l => l.mode === "metro" ? l.no : l.mode === "train" ? (l.c === 8 ? "MMTS " + l.no : "Train " + l.no) : l.no ? "Bus " + l.no : "City bus";
 const publicNames = o => { const n = o.legs.filter(l => l.pat).map(label); return n.length > 3 ? n.slice(0, 2).join(", then ") + ` and ${n.length - 2} more` : n.join(", then "); };
@@ -130,37 +137,40 @@ function card(o) {
   const R = st.res, best = o === R.best, pub = o.legs.some(l => l.pat), pool = R.options, tags = [];
   if (best) tags.push(pub ? "Best way, by public transport" : o.direct === "walk" ? "Best way, just walk" : "Best available");
   if (o.min === Math.min(...pool.map(x => x.min))) tags.push("Fastest"); if (o.fare === Math.min(...pool.map(x => x.fare)) && o.direct !== "walk") tags.push("Cheapest");
-  if (pub && !o.rideKm) tags.push("No ride needed");
+  if (pub && !o.rideKm) tags.push("No ride needed"); if (tags.length > 2) tags.length = 2;
   const total = o.legs.reduce((s, l) => s + Math.sqrt(l.min + 4), 0), title = pub ? publicNames(o) : o.direct === "walk" ? "Walk all the way" : NAME[o.direct] + " all the way";
   return `<article class="opt${best ? " best" : ""}${st.open === o.id ? " open" : ""}"><button type="button" data-open="${o.id}" aria-expanded="${st.open === o.id}">
     ${tags.map((t, i) => `<span class="tag${best && !i ? "" : " t2"}">${t}</span>`).join("")}
     <div class="top"><b>${dur(o.min)}</b><span class="rs">${o.fare ? "about ₹" + o.fare.toLocaleString("en-IN") : "Free"}</span></div><div class="sub">${esc(title)}</div>
     <div class="sub">Leave ${when(o.start)}, reach ${when(o.arr)}${o.changes ? `, ${o.changes} change${o.changes > 1 ? "s" : ""}` : ""}</div>
-    <div class="strip">${o.legs.map(l => `<i class="${l.mode}" style="flex:${Math.sqrt(l.min + 4) / total}">${{ bus: "Bus", train: "Train", metro: "Metro", bike: "Bike", auto: "Auto", cab: "Cab", walk: "Walk" }[l.mode]}${l.min < 60 ? " " + Math.max(1, Math.round(l.min)) : ""}</i>`).join("")}</div></button>${st.open === o.id ? detail(o) : ""}</article>`;
+    <div class="strip">${o.legs.map(l => `<i class="${l.mode}" style="flex:${Math.sqrt(l.min + 4) / total}">${{ bus: "Bus", train: "Train", metro: "Metro", bike: "Bike", auto: "Auto", local: "Auto", cab: "Cab", walk: "Walk" }[l.mode]}${l.min < 60 ? " " + Math.max(1, Math.round(l.min)) : ""}</i>`).join("")}</div></button>${st.open === o.id ? detail(o) : ""}</article>`;
 }
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 const gmaps = (a, b, mode) => "https://www.google.com/maps/dir/?" + new URLSearchParams({ api: 1, origin: a.join(","), destination: b.join(","), travelmode: mode });
 function rideLinks(l) {
   const [a, b] = [l.a, l.b], q = o => new URLSearchParams(o).toString();
+  const drop = `<button type="button" class="alt" data-copy="${esc(`${l.to} (${b[0].toFixed(5)}, ${b[1].toFixed(5)})`)}">Copy drop point</button>`, way = ext(gmaps(a, b, "driving"), "Show the way", "alt");
+  if (!l.apps) return `<div class="street"><b>Ride apps don't usually run here</b><p>${l.mode === "cab" ? "Ask for a taxi at the bus stand, and agree on the fare first." : "Take a local auto from the stop or the main road. Agree on the fare first, or ask for a share auto, which costs less."}</p>${l.bus && l.bus.length ? `<p>A direct bus also runs: ${esc(l.bus.map(x => (x.no ? x.no + " at " : "") + clock(x.dep)).join(", "))}</p>` : ""}</div><div class="book">${way}${drop}</div>`;
   const uber = "https://m.uber.com/ul/?" + q({ action: "setPickup", "pickup[latitude]": a[0], "pickup[longitude]": a[1], "pickup[nickname]": l.from, "dropoff[latitude]": b[0], "dropoff[longitude]": b[1], "dropoff[nickname]": l.to });
   const ola = "https://book.olacabs.com/?" + q({ lat: a[0], lng: a[1], pickup_name: l.from, drop_lat: b[0], drop_lng: b[1], drop_name: l.to, category: { bike: "bike", auto: "auto", cab: "compact" }[l.mode], utm_source: "busdaari", dsw: "yes" });
   const play = "https://play.google.com/store/apps/details?id=com.rapido.passenger", rapido = !/Android/i.test(navigator.userAgent) ? "https://www.rapido.bike/" : window.self !== window.top ? play : "intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.rapido.passenger;S.browser_fallback_url=" + encodeURIComponent(play) + ";end";
-  return `<div class="book">${ext(rapido, "Rapido")}${ext(ola, "Ola")}${ext(uber, "Uber")}<button type="button" class="alt" data-copy="${esc(`${l.to} (${b[0].toFixed(5)}, ${b[1].toFixed(5)})`)}">Copy drop point</button></div>`;
+  const has = c => l.apps.includes(c);
+  return `<div class="book">${has("r") ? ext(rapido, "Rapido") : ""}${has("o") ? ext(ola, "Ola") : ""}${has("u") ? ext(uber, "Uber") : ""}${drop}</div>${has("u") ? "" : `<p>Drivers can be few in this town. If the app finds none, take a local auto.</p>`}`;
 }
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function detail(o) {
   const li = o.legs.map((l, n) => {
     let body;
     if (l.mode === "walk") body = `<h3>Walk ${dist(l.km)} to ${esc(l.to)}</h3><p>${dur(l.min)}. ${ext(gmaps(l.a, l.b, "walking"), "Walking directions")}</p>`;
-    else if (!l.pat) body = `<h3>${NAME[l.mode]} to ${esc(l.to)}</h3><p>${dist(l.km)}, ${dur(l.min)}, about ₹${l.fare}. ${n ? "Book when you get down" : "Book at this time"} and allow ${Math.round(l.wait)} min for pickup.</p>${rideLinks(l)}`;
+    else if (!l.pat) body = `<h3>${NAME[l.mode]} to ${esc(l.to)}</h3><p>${dist(l.km)}, ${dur(l.min)}, about ₹${l.fare}. ${l.apps ? `${n ? "Book when you get down" : "Book at this time"} and allow ${Math.round(l.wait)} min for pickup.` : `Allow ${Math.round(l.wait)} min to find one.`}</p>${rideLinks(l)}`;
     else {
       const mid = l.path.length - 2, fare = l.sameToken ? "same token" : !l.fare ? "free on this bus type" : l.mode === "metro" ? "₹" + l.fare + " token" : "about ₹" + l.fare, live = [];
       if (l.mode === "bus") { if (l.c > 3) live.push(ext("https://www.apsrtconline.in/", "Book on APSRTC"), ext("https://www.tgsrtcbus.in/", "Book on TGSRTC")); live.push(ext("https://maps.reclaim.city/apsrtc/", "Live buses in AP"), ext("https://maps.reclaim.city/tgsrtc/", "Live buses in Telangana")); }
       if (l.mode === "train") { live.push(ext("https://enquiry.indianrail.gov.in/mntes/", "Check running status")); if (l.c === 7) live.push(ext("https://www.irctc.co.in/", "Book on IRCTC")); }
       body = `<h3>Board at ${esc(S[l.from][0])}</h3><div class="nos"><span class="no ${l.mode}">${esc(l.mode === "bus" ? l.no || "City bus" : l.no)}</span><span class="no gh">${esc(l.cls)}</span></div>
-        <p>Towards ${esc(l.to)}. Leaves ${when(l.dep)}, ${dur(l.min)}${mid > 0 ? `, ${mid} stop${mid > 1 ? "s" : ""} between` : ""}, ${fare}. <strong>Get down at ${esc(S[l.end][0])}</strong> at ${when(l.arr)}.</p>
+        <p>Towards ${esc(l.to)}. Leaves ${when(l.dep)}, ${dur(l.min)}${mid > 0 ? `, ${mid} stop${mid > 1 ? "s" : ""} between` : ""}, ${fare}.</p><p class="off"><strong>Get down at ${esc(S[l.end][0])}</strong> <span>${when(l.arr)}</span></p>
         ${l.days !== 127 && l.mode === "train" ? `<p>Runs on ${DAYS.filter((_, i) => l.days >> i & 1).join(", ")}.</p>` : ""}${l.wait > 20 && n ? `<p>You wait about ${dur(l.wait)} here.</p>` : ""}
-        ${l.also && l.also.length ? `<p>Next ones for this ride: ${l.also.map(x => esc((x.no && l.mode !== "metro" ? x.no.split(" ")[0] + " at " : "") + clock(x.dep))).join(", ")}</p>` : ""}<p class="links">${live.join("")}</p>`;
+        <details class="extra"><summary>${l.also && l.also.length ? l.mode === "bus" ? "Later ones and live buses" : "Later ones" : l.mode === "bus" ? "Live buses" : "Links"}</summary>${l.also && l.also.length ? `<ul class="later">${l.also.map(x => `<li><b>${clock(x.dep)}</b>${x.no && l.mode !== "metro" ? " " + esc(x.no.split(" ")[0]) : ""}</li>`).join("")}</ul>` : ""}<p class="links">${live.join("")}</p></details>`;
     }
     return `<li><time>${clock(l.pat ? l.dep : l.ready)}</time><span class="dot k-${l.mode}"></span><div class="step">${body}</div></li>`;
   }).join("");
@@ -170,7 +180,7 @@ function tips() {
   const R = st.res, b = R.best, t = [], pub = b.legs.filter(l => l.pat), cab = R.options.find(o => o.direct === "cab"), d = ((b.start % 1440) + 1440) % 1440, money = n => "₹" + Math.round(n).toLocaleString("en-IN");
   if (!pub.length) return "";
   if (cab && cab.fare > b.fare) t.push(`You save about ${money(cab.fare - b.fare)} against a cab for the full trip.`);
-  if (b.rideKm > 0) t.push(`Only ${dist(b.rideKm)} needs a booked ride. Public transport covers ${dist(b.pubKm)}.`);
+  if (b.rideKm > 0) t.push(`Only ${dist(b.rideKm)} needs ${b.legs.some(l => l.mode === "local") ? "an auto" : "a booked ride"}. Public transport covers ${dist(b.pubKm)}.`);
   const alt = R.options.filter(o => o !== b && o.legs.some(l => l.pat) && o.fare < b.fare - Math.max(10, b.fare * .15)).sort((x, y) => x.fare - y.fare)[0]; if (alt) t.push(`Cheaper: ${publicNames(alt)} costs about ${money(b.fare - alt.fare)} less.`);
   const quick = R.options.filter(o => o !== b && o.legs.some(l => l.pat) && o.min < b.min - Math.max(8, b.min * .08)).sort((x, y) => x.min - y.min)[0]; if (quick) t.push(`Quicker once you start: ${publicNames(quick)} takes ${dur(b.min - quick.min)} less, leaving at ${when(quick.start)}.`);
   if (pub.some(l => l.c === 7)) t.push("For a reserved seat on an express train, book early. General tickets are sold on the UTS app and at the station.");
@@ -183,7 +193,7 @@ function tips() {
 function draw() {
   const now = parts(indiaNow()), R = st.res, key = { best: "score", fast: "min", cheap: "fare", walk: "walkKm", early: "arr" }[st.sort], list = st.sort === "best" ? [R.best, ...R.options.filter(o => o !== R.best)] : [...R.options].sort((a, b) => a[key] - b[key]);
   $("results").innerHTML = `<div class="head"><h2>${list.length} way${list.length > 1 ? "s" : ""} to go</h2><label><span class="sr">Sort by</span><select id="sort"><option value="best">Best first</option><option value="early">Earliest arrival</option><option value="fast">Shortest trip</option><option value="cheap">Cheapest</option><option value="walk">Least walking</option></select></label></div>
-    ${R.late ? `<p class="alert">Nothing arrives by that time. These are the closest options.</p>` : ""}${!R.transit && R.best.direct !== "walk" ? `<p class="alert">No bus, train or metro in our timetables fits this trip at this time, so these are booked rides.</p>` : ""}${st.arrive && !R.late && st.day * 1440 + R.best.start < now.day * 1440 + now.min - 2 ? `<p class="alert">To arrive by then you would have had to leave at ${when(R.best.start)}. Choose a later time.</p>` : ""}${R.transit && R.best.start - R.t > 90 && !st.arrive ? `<p class="alert">The best public transport leaves ${when(R.best.start)}, so there's a wait.</p>` : ""}
+    ${R.late ? `<p class="alert">Nothing arrives by that time. These are the closest options.</p>` : ""}${!R.transit && R.best.direct !== "walk" ? `<p class="alert">No bus, train or metro in our timetables fits this trip at this time, so these are autos and cabs.</p>` : ""}${st.arrive && !R.late && st.day * 1440 + R.best.start < now.day * 1440 + now.min - 2 ? `<p class="alert">To arrive by then you would have had to leave at ${when(R.best.start)}. Choose a later time.</p>` : ""}${R.transit && R.best.start - R.t > 90 && !st.arrive ? `<p class="alert">The best public transport leaves ${when(R.best.start)}, so there's a wait.</p>` : ""}
     ${list.map(card).join("")}${tips()}`; $("sort").value = st.sort;
 }
 const copy = async (btn, text) => { const was = btn.textContent; try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; } catch { btn.textContent = "Couldn't copy"; } setTimeout(() => btn.textContent = was, 1800); };
@@ -197,7 +207,7 @@ $("results").addEventListener("click", e => { const b = e.target.closest("button
 const planText = o => `${st.from.name} to ${st.to.name}\n` + o.legs.map(l => `${when(l.pat ? l.dep : l.ready)}  ` + (l.pat ? `${label(l)}: ${S[l.from][0]} to ${S[l.end][0]}` : `${NAME[l.mode]} to ${l.to}, ${dist(l.km)}`)).join("\n") + `\n${when(o.arr)}  Arrive. ${dur(o.min)}, about ₹${o.fare}\nPlanned with Busdaari from published timetables, not live.`;
 
 // ---- map ----
-let map, layer, stopsLayer; const COL = { walk: "#7f9aa0", bus: "#007c9c", train: "#6a3fd1", metro: "#c22260", bike: "#f29a00", auto: "#f29a00", cab: "#f29a00" }, P = i => [S[i][1], S[i][2]];
+let map, layer, stopsLayer; const COL = { walk: "#7f9aa0", bus: "#007c9c", train: "#6a3fd1", metro: "#c22260", bike: "#f29a00", auto: "#f29a00", local: "#f29a00", cab: "#f29a00" }, P = i => [S[i][1], S[i][2]];
 function initMap() {
   if (!window.L) { document.querySelector(".mapwrap").innerHTML = `<p class="note" style="padding:20px">The map couldn't load. Trip planning still works.</p>`; return; }
   map = L.map("map", { zoomControl: false, preferCanvas: true, minZoom: 6 }).setView([16.48, 80.4], 7); L.control.zoom({ position: "bottomright" }).addTo(map);

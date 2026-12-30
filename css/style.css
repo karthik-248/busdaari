@@ -194,3 +194,46 @@ dialog{border:0;border-radius:18px;padding:22px;width:min(520px,calc(100vw - 32p
 dialog pre{white-space:pre-wrap;font:14px/1.4 inherit;font-family:inherit;color:var(--mut)}
 @media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){nav{width:100%;justify-content:space-between}nav a{padding:10px 9px}}
+
+/* rides where no app runs, and folded extras */
+.local{background:var(--ride)}.k-local{--c:var(--ride)}
+.street{background:#fff3d6;border-radius:12px;padding:12px 14px;margin-top:9px}.street b{font-weight:700}.step .street p{color:var(--deep)}
+.step p.off{display:flex;justify-content:space-between;gap:10px;margin-top:7px;padding-top:7px;border-top:1px solid #b9dcd9;color:var(--deep)}.off span{font-weight:600;white-space:nowrap}
+.extra{margin-top:4px}.extra summary{display:inline-flex;align-items:center;min-height:40px;color:#00728f;font-weight:600;font-size:16px;cursor:pointer;list-style:none}.extra summary::-webkit-details-marker{display:none}
+.extra summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;rotate:45deg;margin:-4px 0 0 9px}.extra[open] summary::after{rotate:225deg;margin-top:4px}
+.later{list-style:none;margin:0 0 4px;padding:0;display:flex;flex-wrap:wrap;gap:6px}.later li{background:#fff;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);padding:4px 9px 2px;font-size:15px}
+
+/* Anek Telugu sits high in its line, so text in fixed-height controls is nudged down to look centred. */
+.mini,.seg span,.book a,.book button,.act,.head select,.when select,.when input,.solo select,.solo input,.field input,#recent button,.go,.google,.tag,.no,.menu button{padding-top:.2em}
+nav a{padding:13px 14px 7px}.top{margin-top:4px}.check{margin-top:6px}.check span{padding-top:.2em;line-height:1.3}.seg span{line-height:42px}.strip i{line-height:33px}
+.strip{overflow:hidden}.strip i{min-width:0;flex-basis:0}
+svg{flex:none}nav svg,.mini svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav svg,.mini svg,#edit{display:none}
+
+/* phones */
+@media(max-width:860px){
+html{-webkit-text-size-adjust:100%}body{-webkit-tap-highlight-color:transparent;padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+header{flex-wrap:nowrap;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;border:0}.brand img{width:32px;height:32px}.brand b{padding-top:.15em}
+nav{position:fixed;z-index:1000;left:0;right:0;bottom:0;width:auto;gap:0;justify-content:stretch;background:#fff;border-top:1px solid var(--line);padding:4px 8px env(safe-area-inset-bottom)}
+nav a,nav a.on{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 2px 5px;font-size:13px;line-height:1.3;font-weight:600;background:none;color:var(--mut);border-radius:12px}nav a:hover{background:none}nav a.on{color:#00728f}
+nav svg{display:block;width:26px;height:26px}
+form{padding:16px 16px 14px}form h1{font-size:25px;margin-bottom:12px}
+.field .mini{width:44px;padding:0;display:grid;place-items:center}.field .mini svg{display:block}.field .mini span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.field input{height:50px}.when select{width:100%}
+#recent{margin:0 -16px;padding-inline:16px;scrollbar-width:none}
+.mapwrap{height:min(300px,38vh)}
+.got #form:not(.plain){padding:10px 16px}.got #form>:not(#edit){display:none}
+.got #edit{display:flex;width:100%;align-items:center;gap:12px;text-align:left;background:#fff;border:0;border-radius:14px;padding:11px 14px 8px;cursor:pointer}
+#edit span{flex:1;display:grid;gap:3px;border-left:4px solid var(--teal);border-radius:2px;padding-left:11px}#edit b{font-weight:600;font-size:17px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#edit i{font-style:normal;font-weight:600;color:#00728f}
+.got .mapwrap{height:190px}.got #maphint{display:none}
+.got #results{padding-top:14px;margin-top:-16px;background:#fff;border-radius:18px 18px 0 0;position:relative;z-index:2}
+.leaflet-bottom.leaflet-right{bottom:14px}
+.opt>button{padding:14px 14px 13px}.top b{font-size:28px}
+.steps{padding-inline:14px}.steps>li{grid-template-columns:1fr;position:relative;padding-left:30px}.steps time{text-align:left;color:var(--mut);padding:0;line-height:1.2}.steps .dot{position:absolute;left:0;top:0;bottom:0;width:18px}.dot::before{top:0}.dot::after{top:12px;bottom:-4px}.step{padding-bottom:20px}
+.book>*{flex:1 1 auto;justify-content:center}.acts{display:grid;grid-template-columns:1fr 1fr;padding-inline:14px}.act{justify-content:center;text-align:center;line-height:1.15}
+.page{padding:18px 16px 32px}.page h1{font-size:27px}.card{padding:18px}
+footer{padding-bottom:28px}dialog{max-height:85dvh}
+}
+@media(max-width:480px){nav{justify-content:stretch}nav a{padding:7px 2px 5px}}
+.off span{flex:none}.top .rs{white-space:nowrap}
+@media(max-width:350px){.top b{font-size:23px}.top .rs{font-size:18px}}
