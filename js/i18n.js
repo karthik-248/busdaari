@@ -15,7 +15,7 @@ function rules(T, P) {
   return [
     [/^(\d+) ways? to go$/, m => f(0, m[1])], [/^Leave (.+), reach (.+?)(?:, (\d+) changes?)?$/, m => f(1, D(m[1]), D(m[2])) + (m[3] ? ", " + f(2, m[3]) : "")], [/^about (₹[\d,]+)$/, m => f(3, m[1])],
     [/^(?:\d+ h)?(?: ?\d+ min)?\.?$/, m => D(m[0])], [/^(Bus|Train|Metro|Walk|Bike|Auto|Cab|Ferry) (\d+)$/, m => t(m[1]) + " " + m[2]], [/^Walk (.+?) to (.+)$/, m => f(4, m[1], m[2])],
-    [/^(Bike taxi|Local auto|Auto|Cab) all the way$/, m => f(6, t(m[1]))], [/^(Bike taxi|Local auto|Auto|Cab) to (.+)$/, m => f(5, t(m[1]), m[2])], [/^Board at (.+)$/, m => f(7, m[1])], [/^Get down at (.+)$/, m => f(8, m[1])],
+    [/^(Bike taxi|Local auto|Local bus or taxi|Auto|Cab) all the way$/, m => f(6, t(m[1]))], [/^(Bike taxi|Local auto|Local bus or taxi|Auto|Cab) to (.+)$/, m => f(5, t(m[1]), m[2])], [/^Board at (.+)$/, m => f(7, m[1])], [/^Get down at (.+)$/, m => f(8, m[1])],
     [/^Towards (.+)\. Leaves (.+?), (\d.*?(?:h|min))(?:, (\d+) stops? between)?, (?:about )?(.+)\.$/, m => f(9, m[1], D(m[2]), D(m[3])) + (m[4] ? ", " + f(10, m[4]) : "") + ", " + m[5].replace("free on this bus type", "₹0").replace(" token", "")],
     [/^(.+), (.*(?:min|h)), about (₹[\d,]+)\. Allow (\d+) min to find one\.$/, m => `${m[1]}, ${D(m[2])}, ${f(3, m[3])}. ${f(11, m[4])}.`], [/^(.+), (.*(?:min|h)), about (₹[\d,]+)\. (?:Book at this time|Book when you get down) and allow (\d+) min for pickup\.$/, m => `${m[1]}, ${D(m[2])}, ${f(3, m[3])}. ${f(12, m[4])}.`],
     [/^You wait about (.+) here\.$/, m => f(13, D(m[1]))], [/^in (\d+) min$/, m => f(14, m[1])], [/^(\d+) a day$/, m => f(15, m[1])], [/^You save about (₹[\d,]+) against a cab for the full trip\.$/, m => f(16, m[1])], [/^Only (.+) needs (?:an auto|a booked ride)\. Public transport covers (.+)\.$/, m => f(17, m[1], m[2])],
@@ -23,7 +23,8 @@ function rules(T, P) {
   ];
 }
 function go({ t: T, p, r }) {
-  const R = r || rules(T, p), conv = s => { const k = s.trim(); if (!k) return null; let v = T[k]; if (!v) for (const [x, f] of R) { const m = x.exec(k); if (m) { v = f(m); break; } } return v && v !== k ? s.replace(k, () => v) : null; };
+  const U = { te: ["గం", "నిమి"] }[code] || [p && p[20], p && p[21]], H = s => s.replace(/(\d+) h\b/g, "$1 " + U[0]).replace(/(\d+) min\b/g, "$1 " + U[1]), tt = x => T[x] || x;
+  const R = [[/^By bus: about (₹[\d,]+)\. By taxi: about (₹[\d,]+)\.$/, m => `${tt("By bus")}: ~${m[1]}. ${tt("By taxi")}: ~${m[2]}.`], [/^([\d.]+ k?m), (\d[\dhmin ]*)\.$/, m => `${m[1]}, ${H(m[2])}.`], [/^The total counts a bus for the road part\. A taxi there costs about (₹[\d,]+) more\.$/, m => tt("The total counts a bus for the road part. A taxi there costs about {1} more.").replace("{1}", m[1])], [/^(Local bus or taxi|Bike taxi|Local auto|Auto|Cab) to (.+)$/, m => p ? p[5].replace("{1}", tt(m[1])).replace("{2}", m[2]) : `${m[2]} వరకు ${tt(m[1])}`], ...(r || rules(T, p))], conv = s => { const k = s.trim(); if (!k) return null; let v = T[k]; if (!v) for (const [x, f] of R) { const m = x.exec(k); if (m) { v = f(m); break; } } return v && v !== k ? s.replace(k, () => v) : null; };
   const skip = "#from-list,#to-list,#stop-list,#s-home-list,#s-work-list,#lang,#rstate,pre,.leaflet-container .lab";
   const walk = n => {
     if (n.nodeType === 3) { if (n.parentElement && !n.parentElement.closest(skip)) { const v = conv(n.data); if (v !== null) n.data = v; } return; }

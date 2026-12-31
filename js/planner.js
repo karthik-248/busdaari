@@ -110,6 +110,7 @@
   const fareOf = (c, km) => Math.max(RATE[c][1], 5 * Math.ceil(RATE[c][0] * km / 5));
   function hop(m, a, b, from, to, km = road(a, b)) {
     if (m === "walk") return { mode: m, km, min: km / 4.6 * 60, wait: 0, fare: 0, a, b, from, to };
+    if (m === "road") return { mode: m, km, min: km * 1.8 + 5, wait: 20, fare: fareOf(14, km), taxi: 5 * Math.round((60 + 17 * km) / 5), a, b, from, to }; // a local bus, shared jeep or taxi our timetables don't have
     const by = apps(a, b); if (!by && m !== "cab") m = "local"; const [x, y, z, w] = RIDE[m]; return { mode: m, apps: by, km, min: km * w * (km > 15 ? 0.75 : 1) + 1, wait: by ? 4 : 8, fare: Math.max(z, 5 * Math.round((x + y * km) / 5)), a, b, from, to };
   }
 
@@ -143,9 +144,9 @@
   const isRide = l => !!RIDE[l.mode];
   function finish(legs, start, t) {
     legs = legs.filter((l, i) => l.pat || l.km > 0.05 || legs.length === 1); const sum = (f, k) => legs.filter(f).reduce((s, l) => s + l[k], 0), pub = legs.filter(l => l.pat), rides = legs.filter(isRide).length, arr = legs[legs.length - 1].arr;
-    const r = { legs, start, arr, min: arr - start, fare: sum(() => 1, "fare"), rideKm: sum(isRide, "km"), walkKm: sum(l => l.mode === "walk", "km"), pubKm: sum(l => l.pat, "km"), changes: Math.max(0, pub.length - 1) };
+    const r = { legs, start, arr, min: arr - start, fare: sum(() => 1, "fare"), rideKm: sum(isRide, "km"), roadKm: sum(l => l.mode === "road", "km"), walkKm: sum(l => l.mode === "walk", "km"), pubKm: sum(l => l.pat, "km"), changes: Math.max(0, pub.length - 1) };
     // Lower is better. Every km by bike taxi, auto or cab counts against a trip, so public transport wins when it is reasonable.
-    r.score = r.min + 0.6 * (start - t) + 5 * r.rideKm + 9 * rides + (rides > 1 ? 16 : 0) + (14 + Math.min(76, r.pubKm * 0.06)) * r.changes + 5 * r.walkKm + 0.12 * r.fare;
+    r.score = r.min + 0.6 * (start - t) + 5 * r.rideKm + 1.5 * r.roadKm + 9 * rides + (rides > 1 ? 16 : 0) + (14 + Math.min(76, r.pubKm * 0.06)) * r.changes + 5 * r.walkKm + 0.12 * r.fare;
     return r;
   }
 
@@ -159,6 +160,19 @@
     return out;
   }
 
+  // Many towns have no stop in the timetables. For those, the busiest stations and bus stands around, reached by road.
+  function farReach(P, near, m, back) {
+    const out = new Map(near);
+    for (const [k, most] of [[1, 8], [0, 6]]) { // stations, then bus stands: each looks as far as it has to
+      let all = []; for (const r of [40, 80, 160, 400]) if ((all = around(P, r).filter(x => (kind[x[0]] ? 1 : 0) === k)).length) break; if (!all.length) continue;
+      const lim = Math.max(35, all.reduce((x, s) => Math.min(x, s[1]), INF) * 1.7 + 25), got = [];
+      const pool = around(P, lim).filter(x => (kind[x[0]] ? 1 : 0) === k && !near.has(x[0])).map(([s, km]) => [s, km, busy(s) / (1 + km / 25)]).sort((a, b) => b[2] - a[2]);
+      for (const [s, km] of pool) { if (got.some(g => crow(pos(g), pos(s)) < 2)) continue; got.push(s); const h = back ? hop("road", pos(s), P, "", "", km) : hop("road", P, pos(s), "", "", km); out.set(s, { m: "road", km, cost: h.min + h.wait + 8 + 0.8 * km }); if (got.length >= most) break; }
+    }
+    return out;
+  }
+  const isle = p => p[1] < 74 && p[0] < 12.6 ? 1 : p[1] > 91.5 && p[0] < 14.5 ? 2 : 0; // Lakshadweep, Andaman and Nicobar
+
   function plan(o, d, t, wd, opt) {
     opt = Object.assign({ gap: "bike", free: false, only: "any" }, opt);
     const cut = a => a.map((x, c) => x && (opt.only === "any" || (opt.only === "bus") === (BUS[c] === 1)) ? 1 : 0);
@@ -166,18 +180,26 @@
     const go = (r, allow, r2 = r) => { allow = cut(allow); if (!allow.some(x => x)) return; const A = reach(O, r, opt.gap), E = reach(D, r2, opt.gap, true); if (!A.size || !E.size) return; for (const f of raptor(A, E, t, wd, allow)) { const j = build(f, o, d, t, wd, E, opt); if (j) list.push(j); } };
     if (total > 250) { go(0, ALL); go(R, ALL); if (total < 900) go(R, BUS); go(20, RAIL); }
     else if (total > WALK * 0.6) { go(0, ALL); go(0, BUS); go(R, ALL); go(R, BUS); go(0, ALL, R); go(R, ALL, 0); go(Math.min(20, Math.max(R, 6)), RAIL); if (total > 40) go(R, CHEAP); }
-    const ok = list.filter(f => f.rideKm < total * 0.8 && f.pubKm > 0.3 && f.pubKm < total * 2.2 + 12 && f.start - t < 1440 && f.min < Math.max(1800, total * 3)).sort((a, b) => a.score - b.score), keep = [];
+    const fits = f => f.rideKm + f.roadKm < total * 0.8 && f.pubKm > 0.3 && f.pubKm < total * 2.2 + 12 && f.start - t < 1440 && f.min < Math.max(1800, total * 3), sea = isle(O) !== isle(D);
+    let ok = list.filter(fits);
+    if (!ok.length && total > 15 && !sea) { // nothing close enough: allow a longer way by road at the ends that need it
+      const A = reach(O, R, opt.gap), E = reach(D, R, opt.gap, true), fa = farReach(O, A, opt.gap), fe = farReach(D, E, opt.gap, true), tryIt = (x, y) => { if (x.size && y.size) for (const al of [ALL, RAIL, BUS]) { const c = cut(al); if (c.some(q => q)) for (const f of raptor(x, y, t, wd, c)) { const j = build(f, o, d, t, wd, y, opt); if (j && fits(j)) ok.push(j); } } };
+      if (A.size) tryIt(A, fe); if (E.size) tryIt(fa, E); if (!ok.length) tryIt(fa, fe);
+    }
+    ok.sort((a, b) => a.score - b.score); const keep = [];
     for (const f of ok) {
       if (keep.length >= 7) break; const v = f.legs.filter(l => l.pat);
       const twin = keep.some(k => { const w = k.legs.filter(l => l.pat); if (w[0].pat === v[0].pat && w[0].dep === v[0].dep && Math.abs(k.arr - f.arr) < Math.max(12, k.min * 0.06) && Math.abs(f.rideKm - k.rideKm) < 2.5 && w.length <= v.length + 1) return true; return w.length === v.length && w.every((l, i) => l.mode === v[i].mode && (l.pat === v[i].pat || l.no && l.no === v[i].no || (crow(pos(l.from), pos(v[i].from)) < 0.6 && crow(pos(l.end), pos(v[i].end)) < 0.6 && l.c === v[i].c))) && Math.abs(f.rideKm - k.rideKm) < 2.5; });
-      const kindOf = x => [...new Set(x.legs.filter(l => l.pat && !(l.mode === 'bus' && l.km < 12 && x.pubKm > 40)).map(l => l.mode))].sort().join(), worse = keep.some(k => kindOf(k) === kindOf(f) && k.arr <= f.arr + 2 && k.start >= f.start - 5 && k.fare <= f.fare + 5 && k.rideKm <= f.rideKm + 0.3 && k.walkKm <= f.walkKm + 0.4) || keep.length && (f.score > keep[0].score * 2.2 + 90 || f.min > keep[0].min * 2 + 60);
+      const kindOf = x => [...new Set(x.legs.filter(l => l.pat && !(l.mode === 'bus' && l.km < 12 && x.pubKm > 40)).map(l => l.mode))].sort().join(), worse = keep.some(k => kindOf(k) === kindOf(f) && k.arr <= f.arr + 2 && k.start >= f.start - 5 && k.fare <= f.fare + 5 && k.rideKm <= f.rideKm + 0.3 && k.roadKm <= f.roadKm + 5 && k.walkKm <= f.walkKm + 0.4) || keep.length && (f.score > keep[0].score * 2.2 + 90 || f.min > keep[0].min * 2 + 60);
       if (!twin && !worse) keep.push(f);
     }
     for (const f of keep) for (const l of f.legs) if (l.pat) l.also = also(l, wd);
     for (const f of keep) for (const l of f.legs) if (l.mode === "local" && l.km > 1.2) l.bus = links(l.a, l.b, l.ready, wd);
     const direct = (total > 90 ? [] : total > 40 ? ["cab"] : apps(O, D) ? ["bike", "auto", "cab"] : ["local"]).map(m => Object.assign(finish([time(hop(m, O, D, o.name, d.name), t)], t, t), { direct: m }));
+    const byRoad = !keep.length && total > 15 && total < 700 && !sea; if (byRoad) direct.unshift(Object.assign(finish([time(hop("road", O, D, o.name, d.name), t)], t, t), { direct: "road" }));
+    if (sea) direct.length = 0;
     if (total <= 3.5) direct.unshift(Object.assign(finish([time(hop("walk", O, D, o.name, d.name), t)], t, t), { direct: "walk" }));
-    return { options: [...keep, ...direct], best: total <= WALK ? direct[0] : keep[0] || direct.find(x => x.direct === opt.gap || x.direct === "local") || direct[0], transit: keep.length, km: total, t, wd };
+    return { options: [...keep, ...direct], sea, best: total <= WALK || byRoad ? direct[0] : keep[0] || direct.find(x => x.direct === opt.gap || x.direct === "local") || direct[0], transit: keep.length, km: total, t, wd };
   }
   const time = (l, t) => (l.ready = t, l.dep = t + l.wait, l.arr = l.dep + l.min, l);
 

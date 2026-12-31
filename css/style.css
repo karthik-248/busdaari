@@ -196,7 +196,7 @@ dialog pre{white-space:pre-wrap;font:14px/1.4 inherit;font-family:inherit;color:
 @media(max-width:480px){nav{width:100%;justify-content:space-between}nav a{padding:10px 9px}}
 
 /* rides where no app runs, and folded extras */
-.local{background:var(--ride)}.k-local{--c:var(--ride)}
+.local,.road{background:var(--ride)}.k-local,.k-road{--c:var(--ride)}
 .street{background:#fff3d6;border-radius:12px;padding:12px 14px;margin-top:9px}.street b{font-weight:700}.step .street p{color:var(--deep)}
 .step p.off{display:flex;justify-content:space-between;gap:10px;margin-top:7px;padding-top:7px;border-top:1px solid #b9dcd9;color:var(--deep)}.off span{font-weight:600;white-space:nowrap}
 .extra{margin-top:4px}.extra summary{display:inline-flex;align-items:center;min-height:40px;color:#00728f;font-weight:600;font-size:16px;cursor:pointer;list-style:none}.extra summary::-webkit-details-marker{display:none}

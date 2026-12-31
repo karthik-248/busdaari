@@ -12,7 +12,7 @@ const clock = t => { t = ((Math.round(t) % 1440) + 1440) % 1440; const h = Math.
 const dayName = (day, t) => { const d = day + Math.floor(Math.round(t) / 1440), diff = d - parts(indiaNow()).day; return diff === 0 ? "" : diff === 1 ? "tomorrow" : diff === -1 ? "yesterday" : new Date(d * 864e5).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }); };
 const dur = m => { m = Math.max(1, Math.round(m)); return m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + m % 60 + " min" : ""); };
 const dist = k => k < 1 ? Math.max(50, Math.round(k * 20) * 50) + " m" : (k < 20 ? k.toFixed(1) : Math.round(k)) + " km";
-const NAME = { bike: "Bike taxi", auto: "Auto", cab: "Cab", local: "Local auto", walk: "Walk" };
+const NAME = { bike: "Bike taxi", auto: "Auto", cab: "Cab", local: "Local auto", road: "Local bus or taxi", walk: "Walk" };
 const modeOf = c => c === 9 ? "metro" : c === 12 ? "ferry" : [6, 7, 8, 11].includes(c) ? "train" : "bus";
 
 // ---- engine: a worker when possible ----
@@ -45,7 +45,9 @@ function addPlaces(r) {
   META = r; TOWNS = r.towns.map(([name, also, lat, lon, state], i) => ({ name, kind: "Town", state, lat, lon, key: (name + " " + also + " " + state).toLowerCase(), w: r.pops[i] })); BIG = TOWNS.filter(t => t.w >= 45000);
 }
 // ---- which timetables a trip needs ----
-const around = p => { const o = []; for (const [a, b] of [[0, 0], [.1, 0], [-.1, 0], [0, .1], [0, -.1]]) for (const k of META.cover[`${Math.floor((p.lat + a) * 4)},${Math.floor((p.lon + b) * 4)}`] || []) if (!o.includes(k)) o.push(k); return o; };
+const around = p => { const o = []; for (const [a, b] of [[0, 0], [.1, 0], [-.1, 0], [0, .1], [0, -.1]]) for (const k of META.cover[`${Math.floor((p.lat + a) * 4)},${Math.floor((p.lon + b) * 4)}`] || []) if (!o.includes(k)) o.push(k);
+  for (let r = 1; r <= 5 && !o.length; r++) for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (Math.max(Math.abs(x), Math.abs(y)) === r) for (const k of META.cover[`${Math.floor(p.lat * 4) + y},${Math.floor(p.lon * 4) + x}`] || []) if (!o.includes(k)) o.push(k); // no stop close by: the state around it
+  return o; };
 const packsFor = (a, b) => { const A = around(a), B = b ? around(b) : []; return ["rail", ...new Set([...A.slice(0, 1), ...B.slice(0, 1), ...A.filter(x => B.includes(x))])]; };
 let queue = Promise.resolve();
 const need = ids => queue = queue.catch(() => {}).then(async () => { // makes sure these packs are loaded. Stop numbers stay valid while packs are only added.
@@ -138,7 +140,7 @@ async function run() {
   $("results").classList.add("busy"); if (!st.res) $("results").innerHTML = `<div class="wait"></div><p class="note">Checking buses, trains and metro…</p>`;
   let r; try { await need(packsFor(st.from, st.to)); if (me !== turn) return; st.epoch = EPOCH; r = await ask("plan", st.from, st.to, at.min, wday(at.day), { gap: gap(), free: $("stree").checked, only: $("only").value }, st.arrive); } catch (e) { if (me === turn) { $("results").classList.remove("busy"); $("results").innerHTML = `<p class="alert">Something went wrong while planning. Try again.</p>`; } console.error(e); return; }
   if (me !== turn) return; $("results").classList.remove("busy");
-  st.day = at.day; st.res = r; if (!r.best) { $("results").innerHTML = `<p class="alert">No trip found in the next day for this pair. Try all transport, another time, or a bigger stop nearby.</p>`; drawMap(true); return; }
+  st.day = at.day; st.res = r; if (!r.best) { $("results").innerHTML = `<p class="alert">${r.sea ? "Buses and trains can't reach these islands. You need a flight or a ship for this trip." : "No trip found in the next day for this pair. Try all transport, another time, or a bigger stop nearby."}</p>`; drawMap(true); return; }
   r.options.forEach((o, i) => o.id = i); st.open = r.best.id;
   store.set("recent", [[st.from, st.to], ...store.get("recent", []).filter(x => ok(x[0]) && ok(x[1]) && !(x[0].name === st.from.name && x[1].name === st.to.name))].slice(0, 5));
   drawRecent(); draw(); $("ed-from").textContent = st.from.name; $("ed-to").textContent = st.to.name; const a = document.activeElement, typing = a && a.closest("#form") && a.getAttribute("aria-expanded") === "true"; if (!typing) { if (a && a.closest("#form")) a.blur(); slimForm(true); } drawMap(true);
@@ -155,13 +157,13 @@ function card(o) {
   const R = st.res, best = o === R.best, pub = o.legs.some(l => l.pat), pool = R.options, tags = [];
   if (best) tags.push(pub ? "Best way, by public transport" : o.direct === "walk" ? "Best way, just walk" : "Best available");
   if (o.min === Math.min(...pool.map(x => x.min))) tags.push("Fastest"); if (o.fare === Math.min(...pool.map(x => x.fare)) && o.direct !== "walk") tags.push("Cheapest");
-  if (pub && !o.rideKm) tags.push("No ride needed"); if (tags.length > 2) tags.length = 2;
+  if (pub && !o.rideKm && !o.roadKm) tags.push("No ride needed"); if (pub && o.roadKm) tags.splice(1, 0, "Part by road"); if (tags.length > 2) tags.length = 2;
   const total = o.legs.reduce((s, l) => s + Math.sqrt(l.min + 4), 0), title = pub ? publicNames(o) : o.direct === "walk" ? "Walk all the way" : NAME[o.direct] + " all the way";
   return `<article class="opt${best ? " best" : ""}${st.open === o.id ? " open" : ""}"><button type="button" data-open="${o.id}" aria-expanded="${st.open === o.id}">
     ${tags.map((t, i) => `<span class="tag${best && !i ? "" : " t2"}">${t}</span>`).join("")}
     <div class="top"><b>${dur(o.min)}</b><span class="rs">${o.fare ? "about ₹" + o.fare.toLocaleString("en-IN") : "Free"}</span></div><div class="sub">${esc(title)}</div>
     <div class="sub">Leave ${when(o.start)}, reach ${when(o.arr)}${o.changes ? `, ${o.changes} change${o.changes > 1 ? "s" : ""}` : ""}</div>
-    <div class="strip">${o.legs.map(l => `<i class="${l.mode}" style="flex:${Math.sqrt(l.min + 4) / total}">${Math.sqrt(l.min + 4) / total < .115 ? "" : { bus: "Bus", train: "Train", metro: "Metro", ferry: "Ferry", bike: "Bike", auto: "Auto", local: "Auto", cab: "Cab", walk: "Walk" }[l.mode] + (l.min < 60 ? " " + Math.max(1, Math.round(l.min)) : "")}</i>`).join("")}</div></button>${st.open === o.id ? detail(o) : ""}</article>`;
+    <div class="strip">${o.legs.map(l => `<i class="${l.mode}" style="flex:${Math.sqrt(l.min + 4) / total}">${Math.sqrt(l.min + 4) / total < .115 ? "" : { bus: "Bus", train: "Train", metro: "Metro", ferry: "Ferry", bike: "Bike", auto: "Auto", local: "Auto", cab: "Cab", road: "Road", walk: "Walk" }[l.mode] + (l.min < 60 ? " " + Math.max(1, Math.round(l.min)) : "")}</i>`).join("")}</div></button>${st.open === o.id ? detail(o) : ""}</article>`;
 }
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 const gmaps = (a, b, mode) => "https://www.google.com/maps/dir/?" + new URLSearchParams({ api: 1, origin: a.join(","), destination: b.join(","), travelmode: mode });
@@ -182,6 +184,7 @@ function detail(o) {
   const li = o.legs.map((l, n) => {
     let body;
     if (l.mode === "walk") body = `<h3>Walk ${dist(l.km)} to ${esc(l.to)}</h3><p>${dur(l.min)}. ${ext(gmaps(l.a, l.b, "walking"), "Walking directions")}</p>`;
+    else if (l.mode === "road") { const h = ((l.dep % 1440) + 1440) % 1440, inr = x => "₹" + x.toLocaleString("en-IN"); body = `<h3>${NAME.road} to ${esc(l.to)}</h3><p>${dist(l.km)}, ${dur(l.min)}.</p><p>By bus: about ${inr(l.fare)}. By taxi: about ${inr(l.taxi)}.</p><div class="street"><b>We don't have timings for this part</b><p>Ask at the station or bus stand for the next bus or shared jeep. If none is running, take a taxi and agree on the fare first.</p>${h > 1260 || h < 330 ? `<p>Buses may not run at this hour, so plan for a taxi or wait until morning.</p>` : ""}</div><div class="book">${ext("https://www.google.com/search?" + new URLSearchParams({ q: `${l.from.replace(/ station$/, "")} to ${l.to} bus timings` }), "Find a bus", "alt")}${ext(gmaps(l.a, l.b, "driving"), "Show the way", "alt")}</div>`; }
     else if (!l.pat) body = `<h3>${NAME[l.mode]} to ${esc(l.to)}</h3><p>${dist(l.km)}, ${dur(l.min)}, about ₹${l.fare}. ${l.apps ? `${n ? "Book when you get down" : "Book at this time"} and allow ${Math.round(l.wait)} min for pickup.` : `Allow ${Math.round(l.wait)} min to find one.`}</p>${rideLinks(l)}`;
     else {
       const mid = l.path.length - 2, fare = l.sameToken ? "same token" : !l.fare ? "free on this bus type" : l.mode === "metro" ? "₹" + l.fare + " token" : "about ₹" + l.fare, live = [];
@@ -200,6 +203,7 @@ function tips() {
   const R = st.res, b = R.best, t = [], pub = b.legs.filter(l => l.pat), cab = R.options.find(o => o.direct === "cab"), d = ((b.start % 1440) + 1440) % 1440, money = n => "₹" + Math.round(n).toLocaleString("en-IN");
   if (!pub.length) return "";
   if (cab && cab.fare > b.fare) t.push(`You save about ${money(cab.fare - b.fare)} against a cab for the full trip.`);
+  const rd = b.legs.filter(l => l.mode === "road"); if (rd.length) t.push(`The total counts a bus for the road part. A taxi there costs about ${money(rd.reduce((x, l) => x + l.taxi - l.fare, 0))} more.`);
   if (b.rideKm > 0) t.push(`Only ${dist(b.rideKm)} needs ${b.legs.some(l => l.mode === "local") ? "an auto" : "a booked ride"}. Public transport covers ${dist(b.pubKm)}.`);
   const alt = R.options.filter(o => o !== b && o.legs.some(l => l.pat) && o.fare < b.fare - Math.max(10, b.fare * .15)).sort((x, y) => x.fare - y.fare)[0]; if (alt) t.push(`Cheaper: ${publicNames(alt)} costs about ${money(b.fare - alt.fare)} less.`);
   const quick = R.options.filter(o => o !== b && o.legs.some(l => l.pat) && o.min < b.min - Math.max(8, b.min * .08)).sort((x, y) => x.min - y.min)[0]; if (quick) t.push(`Quicker once you start: ${publicNames(quick)} takes ${dur(b.min - quick.min)} less, leaving at ${when(quick.start)}.`);
@@ -213,7 +217,7 @@ function tips() {
 function draw() {
   const now = parts(indiaNow()), R = st.res, key = { best: "score", fast: "min", cheap: "fare", walk: "walkKm", early: "arr" }[st.sort], list = st.sort === "best" ? [R.best, ...R.options.filter(o => o !== R.best)] : [...R.options].sort((a, b) => a[key] - b[key]);
   $("results").innerHTML = `<div class="head"><h2>${list.length} way${list.length > 1 ? "s" : ""} to go</h2><label><span class="sr">Sort by</span><select id="sort"><option value="best">Best first</option><option value="early">Earliest arrival</option><option value="fast">Shortest trip</option><option value="cheap">Cheapest</option><option value="walk">Least walking</option></select></label></div>
-    ${R.late ? `<p class="alert">Nothing arrives by that time. These are the closest options.</p>` : ""}${!R.transit && R.best.direct !== "walk" ? `<p class="alert">No bus, train or metro in our timetables fits this trip at this time, so these are autos and cabs.</p>` : ""}${st.arrive && !R.late && st.day * 1440 + R.best.start < now.day * 1440 + now.min - 2 ? `<p class="alert">To arrive by then you would have had to leave at ${when(R.best.start)}. Choose a later time.</p>` : ""}${R.transit && R.best.start - R.t > 90 && !st.arrive ? `<p class="alert">The best public transport leaves ${when(R.best.start)}, so there's a wait.</p>` : ""}
+    ${R.late ? `<p class="alert">Nothing arrives by that time. These are the closest options.</p>` : ""}${!R.transit && R.best.direct !== "walk" ? `<p class="alert">No bus, train or metro in our timetables fits this trip at this time, so these are ${R.best.direct === "road" ? "ways by road" : "autos and cabs"}.</p>` : ""}${st.arrive && !R.late && st.day * 1440 + R.best.start < now.day * 1440 + now.min - 2 ? `<p class="alert">To arrive by then you would have had to leave at ${when(R.best.start)}. Choose a later time.</p>` : ""}${R.transit && R.best.start - R.t > 90 && !st.arrive ? `<p class="alert">The best public transport leaves ${when(R.best.start)}, so there's a wait.</p>` : ""}
     ${list.map(card).join("")}${tips()}`; $("sort").value = st.sort;
 }
 const copy = async (btn, text) => { const was = btn.textContent; try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; } catch { btn.textContent = "Couldn't copy"; } setTimeout(() => btn.textContent = was, 1800); };
@@ -227,7 +231,7 @@ $("results").addEventListener("click", e => { const b = e.target.closest("button
 const planText = o => `${st.from.name} to ${st.to.name}\n` + o.legs.map(l => `${when(l.pat ? l.dep : l.ready)}  ` + (l.pat ? `${label(l)}: ${S[l.from][0]} to ${S[l.end][0]}` : `${NAME[l.mode]} to ${l.to}, ${dist(l.km)}`)).join("\n") + `\n${when(o.arr)}  Arrive. ${dur(o.min)}, about ₹${o.fare}\nPlanned with Busdaari from published timetables, not live.`;
 
 // ---- map ----
-let map, layer, stopsLayer, netLayer; const COL = { walk: "#7f9aa0", bus: "#007c9c", train: "#6a3fd1", metro: "#c22260", ferry: "#0b8f6f", bike: "#f29a00", auto: "#f29a00", local: "#f29a00", cab: "#f29a00" }, P = i => [S[i][1], S[i][2]];
+let map, layer, stopsLayer, netLayer; const COL = { walk: "#7f9aa0", bus: "#007c9c", train: "#6a3fd1", metro: "#c22260", ferry: "#0b8f6f", bike: "#f29a00", auto: "#f29a00", local: "#f29a00", road: "#f29a00", cab: "#f29a00" }, P = i => [S[i][1], S[i][2]];
 function initMap() {
   if (!window.L) { document.querySelector(".mapwrap").innerHTML = `<p class="note" style="padding:20px">The map couldn't load. Trip planning still works.</p>`; return; }
   map = L.map("map", { zoomControl: false, preferCanvas: true, minZoom: 4 }).setView([22.3, 80.2], innerWidth < 600 ? 4 : 5); L.control.zoom({ position: "bottomright" }).addTo(map);
