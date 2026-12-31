@@ -1,0 +1,24 @@
+name: Android app
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: ["android/**", ".github/workflows/android.yml"] }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env: { ANDROID_KEY: "${{ secrets.ANDROID_KEY }}", ANDROID_KEY_PASSWORD: "${{ secrets.ANDROID_KEY_PASSWORD }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.11.1 }
+      # With the signing key: the .aab for Play Store and an .apk to install. Without it: a test .apk only.
+      - run: |
+          if [ -n "$ANDROID_KEY" ]; then
+            echo "$ANDROID_KEY" | base64 -d > "$RUNNER_TEMP/key.jks"; export ANDROID_KEY_FILE="$RUNNER_TEMP/key.jks"
+            gradle -p android bundleRelease assembleRelease; rm -f "$RUNNER_TEMP/key.jks"
+          else gradle -p android assembleDebug; fi
+          mkdir out; find android/app/build/outputs \( -name '*.apk' -o -name '*.aab' \) -exec cp {} out/ \;; ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: busdaari-android, path: out }

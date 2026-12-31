@@ -9,5 +9,7 @@ self.BUSDAARI = {
     messagingSenderId: "412790887842",
     appId: "1:412790887842:web:49aa3b19695bc400d54efb"
   },
+  // Phone needs the Firebase Blaze plan, Apple needs the Apple Developer Program. Set to true after setting them up (README).
+  login: { phone: false, apple: false },
   repo: "karthik-248/busdaari"
 };

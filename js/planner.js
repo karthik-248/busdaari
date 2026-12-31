@@ -1,7 +1,7 @@
 // Busdaari trip planner. Finds connections over every bus, train and metro trip in data/, with no network calls.
 // The search is RAPTOR: round k finds the earliest arrival at every stop using k vehicles.
 (function (root) {
-  let N, name, lat, lon, kind, pats, spStart, spPat, spIdx, nearStart, nearStop, nearKm, meta, grid;
+  let T, ROUTES, N, name, lat, lon, kind, pats, spStart, spPat, spIdx, nearStart, nearStop, nearKm, meta, grid, packs = [];
   const RAD = Math.PI / 180, CELL = 100, INF = 1e9;
   const crow = (a, b) => 6371 * Math.hypot((b[1] - a[1]) * RAD * Math.cos((a[0] + b[0]) / 2 * RAD), (b[0] - a[0]) * RAD);
   const pos = s => [lat[s], lon[s]];
@@ -13,25 +13,25 @@
   function north(p) { let i = 1; while (i < RIVER.length - 1 && p[1] > RIVER[i][0]) i++; const [x0, y0] = RIVER[i - 1], [x1, y1] = RIVER[i]; return p[0] > y0 + (y1 - y0) * (p[1] - x0) / (x1 - x0); }
   const road = (a, b, k = 1.3) => k * (local(a) && local(b) && north(a) !== north(b) ? Math.min(...BRIDGES.map(m => crow(a, m) + crow(m, b))) : crow(a, b));
 
-  // Where ride apps run: lat, lon, radius in km, apps (r Rapido, o Ola, u Uber). From the companies' own city lists; check it when they expand.
-  const ZONES = [[17.42, 78.47, 32, "rou"], [17.72, 83.27, 22, "rou"], [16.51, 80.63, 17, "rou"], [16.43, 80.558, 9, "rou"], [16.296, 80.456, 10, "rou"], [13.63, 79.44, 13, "rou"], [17.985, 79.58, 11, "rou"], [17.001, 81.79, 10, "rou"],
-    [18.433, 79.129, 8, "ro"], [18.676, 78.1, 8, "ro"], [17.251, 80.142, 7, "ro"], [17.056, 79.275, 6, "ro"], [16.748, 77.996, 6, "ro"], [15.825, 78.028, 9, "ro"], [14.476, 78.822, 8, "ro"], [14.442, 79.978, 9, "ro"], [15.511, 80.042, 7, "ro"], [16.707, 81.089, 7, "ro"], [16.966, 82.24, 9, "ro"], [14.686, 77.601, 8, "ro"],
-    [18.309, 83.894, 6, "ro"], [18.109, 83.399, 7, "ro"], [13.22, 79.106, 6, "ro"], [15.49, 78.48, 6, "ro"], [16.545, 81.53, 5, "ro"], [16.754, 81.68, 5, "o"], [16.188, 81.137, 6, "r"], [16.244, 80.644, 5, "r"], [18.101, 78.852, 6, "r"], [17.615, 78.082, 6, "r"], [17.152, 79.62, 5, "r"], [19.67, 78.527, 6, "r"],
-    [13.55, 78.503, 5, "r"], [16.435, 80.993, 5, "r"], [16.235, 80.049, 5, "r"], [16.814, 81.527, 5, "r"], [14.908, 78.01, 5, "r"], [18.755, 79.49, 7, "r"], [17.515, 78.885, 5, "r"], [17.551, 80.618, 6, "r"], [18.32, 78.342, 5, "r"]];
+  // Where ride apps run: lat, lon, radius in km, apps (r Rapido, o Ola, u Uber). Built from tools/rides.json.
+  let ZONES = [];
   // Apps need a driver near the pickup, and rarely accept a drop far outside the town.
   const apps = (a, b) => { let s = ""; for (const [y, x, r, k] of ZONES) if (crow(a, [y, x]) <= r && crow(b, [y, x]) <= r * 1.5) for (const c of k) if (!s.includes(c)) s += c; return s; };
 
-  const CITY = [0, 1, 10], TRAIN = [6, 7, 8], METRO = 9;
-  const mode = c => c === METRO ? "metro" : TRAIN.includes(c) ? "train" : "bus";
-  const buffer = c => c === 7 ? 10 : c === 6 || c === 8 ? 6 : c === METRO ? 3 : c === 2 ? 3 : c >= 3 && c <= 5 ? 6 : 2; // minutes to be there before it leaves
+  const CITY = [0, 1, 10, 15], TRAIN = [6, 7, 8, 11], METRO = 9;
+  const mode = c => c === METRO ? "metro" : TRAIN.includes(c) ? "train" : c === 12 ? "ferry" : "bus";
+  const buffer = c => c === 7 ? 10 : c === 6 || c === 8 ? 6 : c === 11 ? 4 : c === 12 ? 5 : c >= 13 && c <= 14 ? 5 : c === METRO ? 3 : c === 2 ? 3 : c >= 3 && c <= 5 ? 6 : 2; // minutes to be there before it leaves
 
-  function load(stops, services, m) {
-    meta = m; N = stops.length; name = stops.map(s => s[0]); lat = Float64Array.from(stops, s => s[1]); lon = Float64Array.from(stops, s => s[2]); kind = Uint8Array.from(stops, s => s[3]);
-    const undo = a => { const o = new Int32Array(a.length); let x = 0; for (let i = 0; i < a.length; i++) o[i] = x += a[i]; return o; };
+  // list: packs of { id, s: stops, v: services, z: metro zones, f: metro fares, free: classes free under the state's scheme }, joined in order.
+  function load(list, m) {
+    meta = m; ZONES = m.rides; ROUTES = null; T = null; packs = []; const stops = [], services = []; let at0 = 0;
+    for (const k of list) { packs.push({ id: k.id, at: at0, z: k.z, f: k.f, free: k.free }); for (const s of k.s) stops.push(s); for (const v of k.v) services.push([v, at0, packs.length - 1]); at0 += k.s.length; }
+    N = stops.length; name = stops.map(s => s[0]); lat = Float64Array.from(stops, s => s[1]); lon = Float64Array.from(stops, s => s[2]); kind = Uint8Array.from(stops, s => s[3]);
+    const undo = (a, x = 0) => { const o = new Int32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = x += a[i]; return o; };
     const cnt = new Int32Array(N + 1);
-    pats = services.map(([no, c, dest, days, st, arr, dw, dep]) => {
-      const s = undo(st), a = undo(arr), d = dw ? a.map((x, i) => x + dw[i]) : a; for (const x of s) cnt[x + 1]++;
-      return { no, c, dest, days, s, a, d, dep: undo(dep) };
+    pats = services.map(([[no, c, dest, days, st, arr, dw, dep], off, pk]) => {
+      const s = undo(st, off), a = undo(arr), d = dw ? a.map((x, i) => x + dw[i]) : a; for (const x of s) cnt[x + 1]++;
+      return { no, c, dest, days, s, a, d, dep: undo(dep), pk };
     });
     for (let i = 0; i < N; i++) cnt[i + 1] += cnt[i];
     spStart = cnt; const at = cnt.slice(); spPat = new Int32Array(cnt[N]); spIdx = new Int16Array(cnt[N]);
@@ -69,7 +69,7 @@
     return -INF;
   }
 
-  const ROUNDS = 5; let T, best, how, mark;
+  const ROUNDS = 5; let best, how, mark;
   function raptor(acc, egr, t, wd, allow) {
     if (!T || T[0].length !== N) { T = Array.from({ length: ROUNDS + 1 }, () => new Float64Array(N)); how = Array.from({ length: ROUNDS + 1 }, () => new Array(N)); best = new Float64Array(N); mark = new Uint8Array(N); }
     for (let k = 0; k <= ROUNDS; k++) { T[k].fill(INF); how[k].fill(undefined); } best.fill(INF); mark.fill(0);
@@ -105,9 +105,8 @@
   }
 
   // ---- fares (estimates, except metro which uses the published token fares) ----
-  const RATE = [[1.5, 10], [1.8, 15], [1.3, 10], [1.6, 20], [2, 30], [2.7, 50], [0.35, 10], [0.55, 30], [0.3, 10], [0, 11], [1.8, 15]];
+  const RATE = [[1.5, 10], [1.8, 15], [1.3, 10], [1.6, 20], [2, 30], [2.7, 50], [0.35, 10], [0.55, 30], [0.3, 10], [0, 11], [1.8, 15], [0.3, 5], [1.5, 10], [1.2, 10], [1.5, 15], [1, 10]];
   const RIDE = { bike: [20, 8, 30, 2.4], auto: [30, 14, 40, 2.9], cab: [60, 17, 100, 2.6], local: [30, 15, 40, 2.9] }; // [base, per km, least, min per km]. local is an auto found on the street
-  const FREE = [0, 1, 2, 3, 10];
   const fareOf = (c, km) => Math.max(RATE[c][1], 5 * Math.ceil(RATE[c][0] * km / 5));
   function hop(m, a, b, from, to, km = road(a, b)) {
     if (m === "walk") return { mode: m, km, min: km / 4.6 * 60, wait: 0, fare: 0, a, b, from, to };
@@ -130,26 +129,28 @@
     raw.slice(1).forEach((x, i) => {
       if (x.w) return push(hop("walk", pos(x.from), pos(x.to), name[x.from], name[x.to], x.km));
       const p = x.p, dep = x.base + p.d[x.bi], arr = x.base + p.a[x.ai], path = Array.from(p.s.slice(x.bi, x.ai + 1)); let km = 0; for (let j = 1; j < path.length; j++) km += crow(pos(path[j - 1]), pos(path[j])) * 1.2;
-      push({ mode: mode(p.c), c: p.c, no: p.no, cls: meta.classes[p.c], to: p.dest || name[p.s[p.s.length - 1]], days: p.days, km, path, from: path[0], end: path[path.length - 1], wait: Math.max(0, dep - clock), min: arr - dep, pat: p,
-        fare: opt.free && FREE.includes(p.c) ? 0 : p.c === METRO ? metroFare(path[0], path[path.length - 1]) : fareOf(p.c, km) });
+      push({ mode: mode(p.c), c: p.c, no: p.no, cls: meta.classes[p.c], to: p.dest || name[p.s[p.s.length - 1]], days: turn(p, x.bi), pack: packs[p.pk].id, km, path, from: path[0], end: path[path.length - 1], wait: Math.max(0, dep - clock), min: arr - dep, pat: p,
+        fare: opt.free && packs[p.pk].free.includes(p.c) ? 0 : p.c === METRO ? metroFare(path[0], path[path.length - 1]) : fareOf(p.c, km) });
     });
     // One token covers a metro trip with a change of line.
     let run = null; for (const l of legs) { if (l.mode === "metro") { if (run) { run.fare = metroFare(run.from, l.end); l.fare = 0; l.sameToken = true; } else run = l; } else if (l.pat) run = null; }
     const e = egr.get(f.end); push(hop(e.m, pos(f.end), D, name[f.end], d.name, e.km));
     return finish(legs, start, t);
   }
-  const metroFare = (a, b) => { const z = meta.metroZone; return (meta.metroFare[z[a]] || [])[z[b]] || 11; };
+  const metroFare = (a, b) => { const k = packs.findLast(k => k.at <= a), x = k.z[a - k.at], y = k.z[b - k.at], f = x && y && x[0] === y[0] && k.f[x[0]][x[1]][y[1]]; return f || Math.min(60, 10 + 5 * Math.round(crow(pos(a), pos(b)) * 1.2 / 2.5)); };
+  // Days a train passes a stop, when it left its first station a day or more before.
+  const turn = (p, i) => { const n = Math.floor((p.dep[0] + p.d[i]) / 1440) % 7; return n ? ((p.days << n) | (p.days >> (7 - n))) & 127 : p.days; };
   const isRide = l => !!RIDE[l.mode];
   function finish(legs, start, t) {
-    legs = legs.filter(l => l.pat || l.km > 0.05); const sum = (f, k) => legs.filter(f).reduce((s, l) => s + l[k], 0), pub = legs.filter(l => l.pat), rides = legs.filter(isRide).length, arr = legs[legs.length - 1].arr;
+    legs = legs.filter((l, i) => l.pat || l.km > 0.05 || legs.length === 1); const sum = (f, k) => legs.filter(f).reduce((s, l) => s + l[k], 0), pub = legs.filter(l => l.pat), rides = legs.filter(isRide).length, arr = legs[legs.length - 1].arr;
     const r = { legs, start, arr, min: arr - start, fare: sum(() => 1, "fare"), rideKm: sum(isRide, "km"), walkKm: sum(l => l.mode === "walk", "km"), pubKm: sum(l => l.pat, "km"), changes: Math.max(0, pub.length - 1) };
     // Lower is better. Every km by bike taxi, auto or cab counts against a trip, so public transport wins when it is reasonable.
-    r.score = r.min + 0.6 * (start - t) + 5 * r.rideKm + 9 * rides + (rides > 1 ? 16 : 0) + 14 * r.changes + 5 * r.walkKm + 0.12 * r.fare;
+    r.score = r.min + 0.6 * (start - t) + 5 * r.rideKm + 9 * rides + (rides > 1 ? 16 : 0) + (14 + Math.min(76, r.pubKm * 0.06)) * r.changes + 5 * r.walkKm + 0.12 * r.fare;
     return r;
   }
 
-  const set = a => { const x = new Uint8Array(11); a.forEach(c => x[c] = 1); return x; };
-  const ALL = set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), BUS = set([0, 1, 2, 3, 4, 5, 10]), RAIL = set([6, 7, 8, 9]), CHEAP = set([0, 1, 2, 3, 6, 8, 9, 10]);
+  const set = a => { const x = new Uint8Array(16); a.forEach(c => x[c] = 1); return x; };
+  const ALL = set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]), BUS = set([0, 1, 2, 3, 4, 5, 10, 12, 13, 14, 15]), RAIL = set([6, 7, 8, 9, 11]), CHEAP = set([0, 1, 2, 3, 6, 8, 9, 10, 11, 12, 13, 14, 15]);
   const WALK = 1.2;
   function reach(P, radius, m, back) { // how to get between a place and the stops around it. cost adds a penalty for booked rides.
     const out = new Map(); for (const [s, km] of around(P, Math.max(WALK, radius))) {
@@ -160,11 +161,12 @@
 
   function plan(o, d, t, wd, opt) {
     opt = Object.assign({ gap: "bike", free: false, only: "any" }, opt);
-    const cut = a => a.map((x, c) => x && (opt.only === "any" || (opt.only === "bus") === (mode(c) === "bus")) ? 1 : 0);
+    const cut = a => a.map((x, c) => x && (opt.only === "any" || (opt.only === "bus") === (BUS[c] === 1)) ? 1 : 0);
     const O = [o.lat, o.lon], D = [d.lat, d.lon], total = road(O, D), R = Math.min(12, Math.max(3, total * 0.45)), list = [];
     const go = (r, allow, r2 = r) => { allow = cut(allow); if (!allow.some(x => x)) return; const A = reach(O, r, opt.gap), E = reach(D, r2, opt.gap, true); if (!A.size || !E.size) return; for (const f of raptor(A, E, t, wd, allow)) { const j = build(f, o, d, t, wd, E, opt); if (j) list.push(j); } };
-    if (total > WALK * 0.6) { go(0, ALL); go(0, BUS); go(R, ALL); go(R, BUS); go(0, ALL, R); go(R, ALL, 0); go(Math.min(20, Math.max(R, 6)), RAIL); if (total > 40) go(R, CHEAP); }
-    const ok = list.filter(f => f.rideKm < total * 0.8 && f.pubKm > 0.3 && f.pubKm < total * 2.2 + 12 && f.start - t < 1440 && f.min < 1800).sort((a, b) => a.score - b.score), keep = [];
+    if (total > 250) { go(0, ALL); go(R, ALL); if (total < 900) go(R, BUS); go(20, RAIL); }
+    else if (total > WALK * 0.6) { go(0, ALL); go(0, BUS); go(R, ALL); go(R, BUS); go(0, ALL, R); go(R, ALL, 0); go(Math.min(20, Math.max(R, 6)), RAIL); if (total > 40) go(R, CHEAP); }
+    const ok = list.filter(f => f.rideKm < total * 0.8 && f.pubKm > 0.3 && f.pubKm < total * 2.2 + 12 && f.start - t < 1440 && f.min < Math.max(1800, total * 3)).sort((a, b) => a.score - b.score), keep = [];
     for (const f of ok) {
       if (keep.length >= 7) break; const v = f.legs.filter(l => l.pat);
       const twin = keep.some(k => { const w = k.legs.filter(l => l.pat); if (w[0].pat === v[0].pat && w[0].dep === v[0].dep && Math.abs(k.arr - f.arr) < Math.max(12, k.min * 0.06) && Math.abs(f.rideKm - k.rideKm) < 2.5 && w.length <= v.length + 1) return true; return w.length === v.length && w.every((l, i) => l.mode === v[i].mode && (l.pat === v[i].pat || l.no && l.no === v[i].no || (crow(pos(l.from), pos(v[i].from)) < 0.6 && crow(pos(l.end), pos(v[i].end)) < 0.6 && l.c === v[i].c))) && Math.abs(f.rideKm - k.rideKm) < 2.5; });
@@ -189,7 +191,7 @@
 
   function links(a, b, t, wd) { // buses that run straight between two places, for gaps where only a local auto is left
     const B = new Set(around(b, 0.8).map(x => x[0])), seen = new Set(), out = [];
-    for (const [s] of around(a, 0.8)) for (let e = spStart[s]; e < spStart[s + 1]; e++) { const p = pats[spPat[e]], i = spIdx[e]; if (mode(p.c) !== "bus") continue; let j = i + 1; while (j < p.s.length && !B.has(p.s[j])) j++; if (j >= p.s.length) continue;
+    for (const [s] of around(a, 0.8)) for (let e = spStart[s]; e < spStart[s + 1]; e++) { const p = pats[spPat[e]], i = spIdx[e]; if (mode(p.c) !== "bus" && p.c !== 12) continue; let j = i + 1; while (j < p.s.length && !B.has(p.s[j])) j++; if (j >= p.s.length) continue;
       const x = next(p, Math.ceil(t - p.d[i]), wd); if (x === INF || x + p.d[i] > t + 720) continue; const dep = x + p.d[i], k = p.no + dep; if (!seen.has(k)) { seen.add(k); out.push({ no: p.no, dep }); } }
     return out.sort((x, y) => x.dep - y.dep).slice(0, 3);
   }
@@ -208,7 +210,7 @@
     out.sort((a, b) => a.dep - b.dep); const seen = new Set(), res = []; for (const x of out) { const k = x.no + x.to + x.dep; if (seen.has(k)) continue; seen.add(k); res.push(x); if (res.length > limit) break; } return res;
   }
 
-  let ROUTES; function routes() { // every numbered service, grouped
+  function routes() { // every numbered service, grouped
     if (ROUTES) return ROUTES; const m = new Map();
     for (const p of pats) { if (!p.no) continue; const a = p.s[0], b = p.s[p.s.length - 1], k = p.no + "|" + (a < b ? a + "|" + b : b + "|" + a), g = m.get(k); if (!g) m.set(k, { no: p.no, c: p.c, p, a, b, trips: p.dep.length, first: p.dep[0], last: p.dep[p.dep.length - 1] }); else { g.trips += p.dep.length; if (p.s.length > g.p.s.length) { g.p = p; g.a = p.s[0]; g.b = p.s[p.s.length - 1]; } g.first = Math.min(g.first, p.dep[0]); g.last = Math.max(g.last, p.dep[p.dep.length - 1]); } }
     return ROUTES = [...m.values()].sort((x, y) => y.trips - x.trips);
@@ -216,10 +218,10 @@
   function network() { // straight pieces between neighbouring stops, for the overview map: [rail, metro lines, main roads]
     const rail = new Map(), roads = new Map(), metro = {};
     for (const p of pats) { const m = p.c === METRO ? metro[p.no] = metro[p.no] || new Map() : mode(p.c) === "train" ? rail : p.c > 1 ? roads : null; if (!m) continue;
-      for (let i = 1; i < p.s.length; i++) { const a = Math.min(p.s[i - 1], p.s[i]), b = Math.max(p.s[i - 1], p.s[i]), k = a * 1e5 + b; if (!m.has(k)) { const d = crow(pos(a), pos(b)); if (m === roads ? p.c === 2 && d < 14 : m === rail ? d < 22 && p.c !== 7 : true) m.set(k, p.dep.length); else if (m === roads || m === rail) m.set(k, -1e9); } else m.set(k, m.get(k) + p.dep.length); } }
+      for (let i = 1; i < p.s.length; i++) { const a = Math.min(p.s[i - 1], p.s[i]), b = Math.max(p.s[i - 1], p.s[i]), k = a * 1e5 + b; if (!m.has(k)) { const d = crow(pos(a), pos(b)); if (m === roads ? [2, 3, 13, 14].includes(p.c) && d < 14 : m === rail ? d < 22 && p.c !== 7 : true) m.set(k, p.dep.length); else if (m === roads || m === rail) m.set(k, -1e9); } else m.set(k, m.get(k) + p.dep.length); } }
     const out = (m, min) => [...m].filter(x => x[1] >= min).flatMap(([k]) => [Math.floor(k / 1e5), k % 1e5]);
     return { rail: out(rail, 1), roads: out(roads, 12), metro: Object.fromEntries(Object.entries(metro).map(([k, m]) => [k, out(m, 1)])) };
   }
   const busy = s => spStart[s + 1] - spStart[s];
-  root.Planner = { load, plan, planArrive, board, routes, network, road, crow, pos, mode, around, busy, get N() { return N; }, name: s => name[s], kind: s => kind[s], CITY, FREE };
+  root.Planner = { load, plan, planArrive, board, routes, network, road, crow, pos, mode, around, busy, get N() { return N; }, name: s => name[s], kind: s => kind[s], CITY };
 })(typeof self === "undefined" ? globalThis : self);

@@ -12,6 +12,7 @@ concurrency: { group: pages, cancel-in-progress: false }
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     environment: { name: github-pages, url: "${{ steps.out.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
@@ -19,12 +20,14 @@ jobs:
         if: github.event_name == 'schedule' || inputs.refresh
         run: |
           set -e
-          base=https://raw.githubusercontent.com/reclaimchennai/India_GTFS/HEAD
-          get() { mkdir -p gtfs/$1; curl -fsSL --retry 3 "$base/$2" -o gtfs/$1.zip; unzip -oq gtfs/$1.zip -d gtfs/$1; }
-          get ap andhra-pradesh/apsrtc.zip; get vja andhra-pradesh/vijayawada/bus.zip; get ts telangana/tgsrtc.zip
-          get metro telangana/hyderabad/metro.zip; get rail india/indian-railways.zip
+          mkdir -p gtfs; pip install -q geonamescache
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/reclaimchennai/India_GTFS/HEAD/feeds.json -o gtfs/feeds.json
+          python3 -c "
+          import json; f={x['id']:x['path'] for x in json.load(open('gtfs/feeds.json'))['feeds'] if x['path']}
+          for v in json.load(open('tools/packs.json')).values():
+            for i in v[1:]: print(i, f[i])" | while read id path; do curl -fsSL --retry 3 "https://raw.githubusercontent.com/reclaimchennai/India_GTFS/HEAD/$path" -o "gtfs/$id.zip"; done
           count() { python3 -c "import json;print(sum(json.load(open('data/meta.json'))['counts']['byClass']))"; }
-          before=$(count); python3 tools/build_data.py gtfs data; after=$(count); echo "$before -> $after trips"
+          before=$(count); python3 tools/build_towns.py gtfs/towns.json; python3 tools/build_data.py gtfs data gtfs/towns.json; after=$(count); echo "$before -> $after trips"
           # Keep the old timetable if the new one looks broken.
           if [ "$after" -lt $((before * 8 / 10)) ]; then echo "::error::New timetable has far fewer trips. Not publishing it."; exit 1; fi
           rm -rf gtfs

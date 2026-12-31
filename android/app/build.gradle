@@ -1,0 +1,19 @@
+plugins { id "com.android.application" }
+// The app opens https://busdaari.vercel.app full screen in Chrome (a Trusted Web Activity), so site updates reach it at once.
+def key = System.getenv("ANDROID_KEY_FILE")
+android {
+    namespace "app.vercel.busdaari"
+    compileSdk 36
+    defaultConfig {
+        applicationId "app.vercel.busdaari"
+        minSdk 23
+        targetSdk 36
+        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+        versionName "1." + versionCode
+    }
+    signingConfigs { if (key) { release { storeFile file(key); storePassword System.getenv("ANDROID_KEY_PASSWORD"); keyAlias "busdaari"; keyPassword System.getenv("ANDROID_KEY_PASSWORD") } } }
+    buildTypes { release { if (key) signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    lint { checkReleaseBuilds false }
+}
+dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.6.2" }

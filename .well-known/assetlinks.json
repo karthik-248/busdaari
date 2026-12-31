@@ -1,0 +1,1 @@
+[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "app.vercel.busdaari", "sha256_cert_fingerprints": ["AD:21:A2:24:54:B4:D4:C9:1C:9C:E0:D2:C1:1B:85:77:F6:AE:EC:BE:DA:D5:5D:91:46:E2:1F:75:D0:F4:B9:83"] } }]
